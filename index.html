@@ -40,13 +40,15 @@ h1{font-size:20px;margin:14px 0 2px}
 .set{display:grid;grid-template-columns:22px 1fr 14px 1fr 38px;gap:8px;align-items:center;margin:6px 0}
 .set .n{color:var(--mut);font-size:13px;text-align:center}
 .set .x{color:var(--mut);text-align:center}
-input[type=number],input[type=date],select,textarea{width:100%;font:16px system-ui;padding:9px 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=number],input[type=date],input[type=password],select,textarea{width:100%;font:16px system-ui;padding:9px 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 input.bwtag{display:none}
 .set .bw{color:var(--mut);font-size:14px;text-align:center}
 .tick{height:38px;width:38px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--mut);font-size:18px;cursor:pointer}
 .set.done .tick{background:var(--ok);border-color:var(--ok);color:#fff}
 .set.done input{border-color:var(--ok)}
 .btn{display:block;width:100%;border:0;border-radius:12px;padding:14px;font:700 16px system-ui;background:var(--acc);color:var(--accInk);cursor:pointer}
+.btn:disabled{opacity:.6}
+.note a{color:var(--acc)}
 .btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;padding:10px;font-size:14px}
 .btn.warn{color:var(--warm)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(transparent,var(--bg) 35%);padding:18px 12px calc(12px + env(safe-area-inset-bottom,0px));z-index:4}
@@ -237,6 +239,109 @@ async function initRemote() {
 async function saveRemote(s) { if (remote) { try { await remote.db.doc(remote.path + '/' + s.id).set(s); } catch (e) {} } }
 async function deleteRemote(id) { if (remote) { try { await remote.db.doc(remote.path + '/' + id).delete(); } catch (e) {} } }
 
+// ---------- Auto-send to a private GitHub repo ----------
+// One file holds every workout. The access key stays in this phone's storage and is never in the code or the backup text.
+const LOG_REPO = 'mitchdreeve3-dev/gym-logs', LOG_FILE = 'workouts.json';
+const LS_K = 'ubt.synckey.v1', LS_DEL = 'ubt.deleted.v1', LS_OK = 'ubt.lastsync.v1';
+const KEY_URL = 'https://github.com/settings/personal-access-tokens/new?name=Gym+tracker&description=Lets+the+gym+tracker+save+workouts+to+gym-logs&expires_in=none&contents=write';
+const sync = { key: lsGet(LS_K, ''), busy: false, again: false, err: '' };
+const canSync = () => !self.claude;
+
+const b64enc = t => { let b = ''; new TextEncoder().encode(t).forEach(c => { b += String.fromCharCode(c); }); return btoa(b); };
+const b64dec = t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const syncError = msg => Object.assign(new Error(msg), { shown: true });
+
+async function gh(path, opts) {
+  const ctl = new AbortController(), kill = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch('https://api.github.com/repos/' + LOG_REPO + path, { cache: 'no-store', signal: ctl.signal, ...opts,
+      headers: { Authorization: 'Bearer ' + sync.key, Accept: 'application/vnd.github+json' } });
+    if (r.status === 401) throw syncError('GitHub refused the access key. It may have been deleted or copied wrongly.');
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  } finally { clearTimeout(kill); }
+}
+
+// Refuse to send anything unless the key reaches the repo and the repo is private.
+async function checkRepo() {
+  const r = await gh('');
+  if (r.status !== 200) throw syncError('This key cannot open gym-logs. Check that you picked that repository.');
+  if (r.body.private !== true) throw syncError('gym-logs is not private, so nothing was sent.');
+}
+
+async function syncOnce() {
+  await checkRepo();
+  const cur = await gh('/contents/' + LOG_FILE);
+  let saved = [];
+  if (cur.status === 200) {
+    // A file GitHub cannot return in full must never be mistaken for an empty one and overwritten.
+    try { saved = JSON.parse(b64dec(cur.body.content)).sessions; } catch (e) { saved = null; }
+    if (!Array.isArray(saved)) throw syncError('The saved log could not be read, so it was left alone.');
+  } else if (cur.status !== 404) throw syncError('GitHub did not answer properly (' + cur.status + ').');
+
+  const gone = new Set(lsGet(LS_DEL, []));
+  const have = new Set(sessions.map(s => s.id));
+  const fresh = saved.filter(s => s && s.id && s.date && s.entries && !have.has(s.id) && !gone.has(s.id));
+  if (fresh.length) {
+    sessions = sortSessions(sessions.concat(fresh));
+    lsSet(LS_S, sessions);
+    Object.keys(state.drafts).forEach(k => { if (!touched(state.drafts[k])) delete state.drafts[k]; });
+    render();
+  }
+  const same = saved.length === sessions.length && JSON.stringify(sortSessions(saved.slice())) === JSON.stringify(sessions);
+  if (same) return;
+  const names = Object.fromEntries(Object.values(ALL).map(e => [e.id, e.name]));
+  const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight.",\n"exercises":' + JSON.stringify(names)
+    + ',\n"sessions":[\n' + sessions.map(s => JSON.stringify(s)).join(',\n') + '\n]}\n';
+  const put = await gh('/contents/' + LOG_FILE, { method: 'PUT', body: JSON.stringify({ message: 'Update workouts', content: b64enc(text), sha: cur.body.sha }) });
+  if (put.status === 409 || put.status === 422) { sync.again = true; throw syncError('The log changed while sending. It will try again.'); }
+  if (put.status !== 200 && put.status !== 201) throw syncError(put.status === 403 || put.status === 404 ? 'This key can read gym-logs but not save to it. Set Contents to Read and write.' : 'GitHub did not save the log (' + put.status + ').');
+}
+
+async function syncNow() {
+  if (!canSync() || !sync.key) return;
+  if (sync.busy) { sync.again = true; return; }
+  sync.busy = true; showSync();
+  for (let i = 0; i < 3; i++) {
+    sync.again = false;
+    try { await syncOnce(); sync.err = ''; lsSet(LS_OK, Date.now()); }
+    catch (e) { sync.err = e.shown ? e.message : 'No connection. Your workouts are safe here and will send next time you open the app online.'; }
+    if (!sync.again) break;
+  }
+  sync.busy = false; showSync();
+}
+
+function syncText() {
+  if (sync.busy) return 'Sending...';
+  if (sync.err) return 'Not sent. ' + sync.err;
+  const t = lsGet(LS_OK, 0);
+  return t ? 'All workouts sent. Last checked ' + new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : 'Waiting to send.';
+}
+function showSync() { const e = $('#syncmsg'); if (e) e.textContent = syncText(); }
+
+function syncCard() {
+  if (!canSync()) return null;
+  const card = h('div', { class: 'card' }, h('div', { class: 'sub' }, 'Send to Claude automatically'));
+  if (sync.key) {
+    card.append(h('p', { class: 'note', id: 'syncmsg', role: 'status' }, syncText()),
+      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => syncNow() }, 'Send now'),
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => { sync.key = ''; sync.err = ''; try { localStorage.removeItem(LS_K); localStorage.removeItem(LS_OK); } catch (e) {} render(); toast('Turned off on this phone'); } }, 'Turn off')));
+    return card;
+  }
+  const inp = h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', placeholder: 'Paste your access key', 'aria-label': 'GitHub access key' });
+  const msg = h('p', { class: 'note', role: 'status' });
+  const go = h('button', { type: 'button', class: 'btn', onclick: async () => {
+    const k = inp.value.trim();
+    if (!/^[\x21-\x7e]+$/.test(k)) { msg.textContent = 'Paste the access key first.'; return; }
+    go.disabled = true; msg.textContent = 'Checking...'; sync.key = k;
+    try { await checkRepo(); lsSet(LS_K, k); render(); syncNow(); }
+    catch (e) { sync.key = ''; go.disabled = false; msg.textContent = e.shown ? e.message : 'No connection. Try again when you are online.'; }
+  } }, 'Turn on');
+  card.append(h('p', { class: 'note' }, 'Every finished workout goes to your private gym-logs repository, so there is nothing to paste on Sundays. '),
+    h('p', { class: 'note' }, '1. ', h('a', { href: KEY_URL, target: '_blank', rel: 'noopener' }, 'Create an access key on GitHub'), '. Choose "Only select repositories", pick gym-logs, then Generate token and copy it.'),
+    h('p', { class: 'note' }, '2. Paste it here. It is kept only on this phone.'), inp, msg, go);
+  return card;
+}
+
 // ---------- Helpers ----------
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -350,7 +455,7 @@ function finish(key) {
   const ts = Date.now();
   const sess = { id: 's' + ts, ts, date: state.date, plan: key, entries };
   sessions.push(sess); sortSessions(sessions);
-  lsSet(LS_S, sessions); saveRemote(sess);
+  lsSet(LS_S, sessions); saveRemote(sess); syncNow();
   delete state.drafts[key]; persist(); stopTimer();
   state.tab = 'history'; state.date = todayISO(); render(); window.scrollTo(0, 0);
   toast('Saved. Next targets updated');
@@ -368,20 +473,20 @@ function copyText(text) {
 
 function viewHistory() {
   const root = h('div', {}, h('h1', {}, 'History'), h('p', { class: 'sub' }, `${sessions.length} workout${sessions.length === 1 ? '' : 's'} logged`));
-  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Hyrox and run sessions stay on your Garmin.'), backupCard()); return root; }
+  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Hyrox and run sessions stay on your Garmin.'), syncCard() || '', backupCard()); return root; }
   const wkText = () => {
     const cut = new Date(); cut.setDate(cut.getDate() - 7);
     const c = cut.toISOString().slice(0, 10);
     const rec = sessions.filter(s => s.date >= c).slice().reverse();
     return (rec.length ? rec : sessions.slice(0, 3).reverse()).map(logText).join('\n\n');
   };
-  root.append(h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(wkText()) }, 'Copy the last 7 days as text (to send to Claude)'));
+  root.append(syncCard() || '', h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(wkText()) }, 'Copy the last 7 days as text (to send to Claude)'));
   sessions.forEach(s => {
     const vol = Object.values(s.entries).reduce((a, sets) => a + volume(sets), 0);
     let armed = false;
     const del = h('button', { type: 'button', class: 'btn ghost warn', onclick: ev => {
       if (!armed) { armed = true; ev.target.textContent = 'Tap again to delete'; setTimeout(() => { armed = false; ev.target.textContent = 'Delete'; }, 3000); return; }
-      sessions = sessions.filter(x => x.id !== s.id); lsSet(LS_S, sessions); deleteRemote(s.id); render(); toast('Deleted');
+      sessions = sessions.filter(x => x.id !== s.id); lsSet(LS_S, sessions); lsSet(LS_DEL, lsGet(LS_DEL, []).concat(s.id)); deleteRemote(s.id); render(); toast('Deleted'); syncNow();
     } }, 'Delete');
     const ids = (PLAN[s.plan] ? PLAN[s.plan].ex.map(e => e.id) : Object.keys(s.entries)).filter(id => s.entries[id]);
     root.append(h('details', { class: 'card' },
@@ -406,7 +511,7 @@ function backupCard() {
               if (!ok.length) { toast('No sessions found in that text'); return; }
               const byId = new Map(sessions.map(x => [x.id, x]));
               ok.forEach(x => { if (!byId.has(x.id)) { byId.set(x.id, x); saveRemote(x); } });
-              sessions = sortSessions([...byId.values()]); lsSet(LS_S, sessions); m.remove(); render(); toast('Restored ' + ok.length + ' sessions');
+              sessions = sortSessions([...byId.values()]); lsSet(LS_S, sessions); lsSet(LS_DEL, lsGet(LS_DEL, []).filter(id => !byId.has(id))); m.remove(); render(); toast('Restored ' + ok.length + ' sessions'); syncNow();
             } catch (e) { toast('That is not a valid backup'); }
           } }, 'Restore'))));
     document.body.append(m); ta.focus();
@@ -459,6 +564,9 @@ function start(hot) {
   try { if (self.claude && self.claude.hot) self.claude.hot.snapshot(() => ({ tab: state.tab, drafts: state.drafts, date: state.date })); } catch (e) {}
   render();
   initRemote();
+  syncNow();
+  addEventListener('online', syncNow);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
 }
 const hotApi = self.claude && self.claude.hot;
 if (hotApi && hotApi.ready) hotApi.ready(d => start(d || {})); else start((hotApi && hotApi.data) || {});
