@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Upper Body Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lifts">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0f766e">
+<meta name="claude:search" content="A gym workout tracker for three upper-body sessions (Upper A, B and C). You log weight and reps for every set, a rest timer runs between sets, and each session sets the next targets automatically using double progression so every week gets a little harder. Also shows history, progress per exercise and a copy-able text log. Mobile-first, similar to Hevy or Strong.">
+<style>
+:root{color-scheme:light dark;--bg:#f5f4f0;--card:#fff;--ink:#1c1c1a;--mut:#6a6963;--line:#e2e0d9;--acc:#0f766e;--accInk:#fff;--warm:#c2410c;--ok:#15803d;--soft:#eef6f4}
+@media(prefers-color-scheme:dark){:root{--bg:#111312;--card:#1a1d1c;--ink:#ecebe6;--mut:#9b9a93;--line:#2a2e2c;--acc:#2dd4bf;--accInk:#062b27;--warm:#fb923c;--ok:#4ade80;--soft:#15211f}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:560px;margin:0 auto;padding:0 12px 120px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top,0px)) 0 8px;border-bottom:1px solid var(--line)}
+nav .row{display:flex;gap:6px;max-width:560px;margin:0 auto;padding:0 12px;overflow-x:auto}
+nav button{flex:1 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 10px;border-radius:999px;font:600 13px system-ui;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+h1{font-size:20px;margin:14px 0 2px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.ss{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--warm);font-weight:700;margin:16px 4px 0}
+.ex h3{margin:0;font-size:16px}
+.aim{font-size:14px;margin:4px 0 2px;color:var(--ink)}
+.aim b{color:var(--acc)}
+.up{display:inline-block;background:var(--warm);color:#fff;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;margin-left:6px}
+.note{font-size:13px;color:var(--mut);margin:0 0 8px}
+.set{display:grid;grid-template-columns:22px 1fr 14px 1fr 38px;gap:8px;align-items:center;margin:6px 0}
+.set .n{color:var(--mut);font-size:13px;text-align:center}
+.set .x{color:var(--mut);text-align:center}
+input[type=number],input[type=date],select,textarea{width:100%;font:16px system-ui;padding:9px 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input.bwtag{display:none}
+.set .bw{color:var(--mut);font-size:14px;text-align:center}
+.tick{height:38px;width:38px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--mut);font-size:18px;cursor:pointer}
+.set.done .tick{background:var(--ok);border-color:var(--ok);color:#fff}
+.set.done input{border-color:var(--ok)}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:14px;font:700 16px system-ui;background:var(--acc);color:var(--accInk);cursor:pointer}
+.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:600;padding:10px;font-size:14px}
+.btn.warn{color:var(--warm)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(transparent,var(--bg) 35%);padding:18px 12px calc(12px + env(safe-area-inset-bottom,0px));z-index:4}
+.bar .btn{max-width:536px;margin:0 auto}
+#timer{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));max-width:536px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;z-index:6;font-weight:600}
+#timer[hidden]{display:none}
+#timer.go{background:var(--ok);color:#fff}
+#timer span:first-child{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ttime{font-variant-numeric:tabular-nums;font-size:20px}
+#timer button{border:0;border-radius:8px;padding:6px 10px;font:600 13px system-ui;cursor:pointer}
+#toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+details summary{cursor:pointer;list-style:none}
+details summary::-webkit-details-marker{display:none}
+.hl{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.hl b{font-size:16px}.hl span{color:var(--mut);font-size:13px}
+.lines{margin:8px 0 0;padding:0;list-style:none;font-size:14px}
+.lines li{padding:4px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.lines li span:last-child{font-variant-numeric:tabular-nums;color:var(--mut);text-align:right}
+.acts{display:flex;gap:8px;margin-top:10px}
+.acts .btn{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 4px;border-top:1px solid var(--line);text-align:left}
+th{color:var(--mut);font-weight:600;font-size:12px;border-top:0}
+.pos{color:var(--ok);font-weight:700}.neg{color:var(--warm);font-weight:700}
+.empty{color:var(--mut);text-align:center;padding:30px 10px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal .card{width:100%;max-width:520px}
+.modal textarea{height:220px;font:13px ui-monospace,monospace}
+.pill{display:inline-block;background:var(--soft);color:var(--acc);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600}
+</style>
+<nav><div class="row" id="tabs"></div></nav>
+<div class="wrap" id="app"></div>
+<div id="timer" hidden><span id="tlab"></span><span id="ttime"></span><button id="tskip" type="button">Skip</button></div>
+<div id="toast"></div>
+<script>
+'use strict';
+// ---------- Plan data ----------
+// kind: stack = dual/small cable stack (plate jumps from STACK), machine = pin/plate machine, db = dumbbell, bw = bodyweight reps, time = hold in seconds
+const STACK = [1.1, 3.4, 5.7, 7.9, 10.2, 12.5, 14.7, 17.0, 19.3, 21.6, 23.8, 26.1, 28.4, 30.6, 32.9, 35.2, 37.4, 39.7, 42.0, 44.2];
+
+const PLAN = {
+  A: { name: 'Upper A', mins: 78, ex: [
+    { id: 'ext-rot', name: 'Cable external rotation, elbow high', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack', rest: 60 },
+    { id: 'incline-press', name: 'Incline chest press machine', sets: 4, lo: 10, hi: 15, w: 60, kind: 'machine' },
+    { id: 'chest-row', name: 'Chest-supported pronated row machine', sets: 4, lo: 8, hi: 12, w: 60, kind: 'machine' },
+    { id: 'cable-fly', name: 'Neutral cable fly', sets: 3, lo: 12, hi: 20, w: 14.7, kind: 'stack', ss: 'Superset A (dual machine)' },
+    { id: 'face-pull', name: 'Rope face pulls', sets: 3, lo: 12, hi: 20, w: 21.6, kind: 'stack', ss: 'Superset A (dual machine)' },
+    { id: 'lat-raise', name: 'Cable lateral raise', sets: 3, lo: 12, hi: 20, w: 5.7, kind: 'stack', ss: 'Superset B (dual machine)' },
+    { id: 'tri-ext', name: 'Triceps extension (no attachment)', sets: 3, lo: 12, hi: 20, w: 7.9, kind: 'stack', ss: 'Superset B (dual machine)' },
+    { id: 'crunch', name: 'Kneeling cable crunch', sets: 3, lo: 12, hi: 15, w: null, kind: 'stack', ss: 'Abs' },
+    { id: 'leg-raise', name: 'Hanging leg raise', sets: 3, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs' }
+  ]},
+  B: { name: 'Upper B', mins: 65, ex: [
+    { id: 'ext-rot', name: 'Cable external rotation, elbow high', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack', rest: 60 },
+    { id: 'shoulder-press', name: 'Neutral shoulder press machine', sets: 4, lo: 10, hi: 15, w: 45, kind: 'machine' },
+    { id: 'lat-pulldown', name: 'Supinated lat pulldown', sets: 4, lo: 8, hi: 12, w: 66, kind: 'machine' },
+    { id: 'cable-row', name: 'Neutral cable row', sets: 3, lo: 8, hi: 12, w: 66, kind: 'machine' },
+    { id: 'lat-raise', name: 'Cable lateral raise', sets: 3, lo: 12, hi: 20, w: 5.7, kind: 'stack', ss: 'Superset (small cable machine)' },
+    { id: 'rear-delt-fly', name: 'Cross-body rear delt fly', sets: 3, lo: 12, hi: 25, w: 3.4, kind: 'stack', ss: 'Superset (small cable machine)' },
+    { id: 'hammer', name: 'DB hammer curl', sets: 3, lo: 12, hi: 20, w: 14, kind: 'db' }
+  ]},
+  C: { name: 'Upper C', mins: 65, ex: [
+    { id: 'upright-press', name: 'Upright chest press machine', sets: 3, lo: 10, hi: 15, w: 55, kind: 'machine' },
+    { id: 'wide-row', name: 'Wide-grip cable row', sets: 3, lo: 8, hi: 12, w: 59, kind: 'machine' },
+    { id: 'low-high-fly', name: 'Low-to-high cable fly', sets: 3, lo: 12, hi: 20, w: 7.9, kind: 'stack', ss: 'Superset A (small cable machine)' },
+    { id: 'single-pull', name: 'Single-arm cable pull', sets: 3, lo: 8, hi: 12, w: 30.6, kind: 'stack', ss: 'Superset A (small cable machine)' },
+    { id: 'dual-lat', name: 'Dual cable lateral raise', sets: 3, lo: 12, hi: 20, w: 5.7, kind: 'stack', ss: 'Superset B (small cable machine)' },
+    { id: 'katana', name: 'Katana tricep extension', sets: 3, lo: 12, hi: 20, w: 7.9, kind: 'stack', ss: 'Superset B (small cable machine)' },
+    { id: 'curl', name: 'Biceps curl', sets: 3, lo: 12, hi: 20, w: 14, kind: 'db' },
+    { id: 'rear-cable', name: 'Rear delt cable fly', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack' },
+    { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs' },
+    { id: 'plank', name: 'Plank (seconds)', sets: 3, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs' }
+  ]}
+};
+// Starting targets from the plan Claude set (used only the first time an exercise is logged)
+const FIRST = { 'ext-rot': [16, 16], 'incline-press': [13, 12, 12, 11], 'chest-row': [11, 10, 10, 10], 'cable-fly': [17, 16, 15], 'face-pull': [20, 18, 16],
+  'lat-raise': [20, 19, 18], 'tri-ext': [20, 18, 16], 'shoulder-press': [14, 13, 12, 11], 'lat-pulldown': [12, 11, 10, 10], 'cable-row': [11, 11, 10],
+  'hammer': [16, 15, 14], 'upright-press': [14, 13, 12], 'wide-row': [12, 11, 10], 'low-high-fly': [20, 19, 18], 'single-pull': [11, 11, 10],
+  'dual-lat': [20, 18, 18], 'curl': [15, 13, 12], 'rear-cable': [13, 12] };
+const ALL = {};
+Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (!ALL[e.id]) ALL[e.id] = e; }));
+
+// ---------- Helpers ----------
+const r1 = n => Math.round(n * 10) / 10;
+const fmt = n => (n == null || isNaN(n)) ? '' : String(r1(n));
+const isOpen = ex => ex.kind === 'bw' || ex.kind === 'time';
+const sortSessions = arr => arr.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.ts - a.ts);
+
+function nextWeight(ex, w) {
+  if (w == null) return null;
+  if (ex.kind === 'stack') { const n = STACK.find(x => x > w + 0.05); return n != null ? n : r1(w + 2.3); }
+  if (ex.kind === 'db') return w + 2;
+  if (ex.kind === 'machine') return w + 2.5;
+  return w;
+}
+
+function lastEntry(id, sessions) {
+  for (const s of sessions) {
+    const sets = (s.entries && s.entries[id] || []).filter(x => x.reps > 0);
+    if (sets.length) return { s, sets };
+  }
+  return null;
+}
+
+// Double progression: fill the rep range at a weight, then step the weight up and restart low.
+function target(ex, sessions) {
+  const last = lastEntry(ex.id, sessions);
+  const mid = Math.round((ex.lo + ex.hi) / 2);
+  const f = FIRST[ex.id];
+  if (!last) return { w: ex.w, reps: f && f.length === ex.sets ? f.slice() : Array(ex.sets).fill(mid), note: 'First time: start here', last: null, up: false };
+  const sets = last.sets;
+  const wk = sets[0].w == null ? null : sets[0].w;
+  const working = sets.filter(x => (x.w == null ? null : x.w) === wk);
+  const need = Math.max(1, ex.sets - 1);
+  const hit = !isOpen(ex) && working.length >= need && working.every(x => x.reps >= ex.hi);
+  if (hit) {
+    return { w: nextWeight(ex, wk), reps: Array(ex.sets).fill(Math.min(ex.hi, ex.lo + 2)), note: 'You hit the top of the range, so the weight goes up', last, up: true };
+  }
+  const inc = ex.kind === 'time' ? 5 : 1;
+  const reps = Array.from({ length: ex.sets }, (_, i) => {
+    const b = (sets[i] || sets[sets.length - 1]).reps;
+    return isOpen(ex) ? b + inc : Math.min(ex.hi, b + inc);
+  });
+  const low = !isOpen(ex) && sets[0].reps < ex.lo;
+  return { w: wk, reps, note: low ? 'Below the range last time: keep the weight and build reps' : 'Same weight, one more rep on each set', last, up: false };
+}
+
+const parseDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+function mondayOf(iso) { const d = parseDate(iso); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return d; }
+function weekNumber(sessions, iso) {
+  const dates = sessions.map(s => s.date).filter(Boolean).sort();
+  const first = dates.length ? dates[0] : iso;
+  const base = first < iso ? first : iso;
+  return Math.max(1, Math.round((mondayOf(iso) - mondayOf(base)) / 604800000) + 1);
+}
+const dateLabel = iso => parseDate(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const setsText = sets => sets.map(x => x.reps).join('/');
+const topWeight = sets => sets.reduce((m, x) => x.w != null && x.w > m ? x.w : m, 0);
+const volume = sets => sets.reduce((a, x) => a + (x.w || 0) * x.reps, 0);
+
+function logText(s) {
+  const lines = [`${PLAN[s.plan] ? PLAN[s.plan].name : s.plan} (${dateLabel(s.date)})`];
+  const order = PLAN[s.plan] ? PLAN[s.plan].ex.map(e => e.id) : Object.keys(s.entries);
+  order.forEach(id => {
+    const sets = s.entries[id];
+    if (!sets || !sets.length) return;
+    const ex = ALL[id];
+    const ws = [...new Set(sets.map(x => x.w))].filter(x => x != null);
+    lines.push(`${ex ? ex.name : id}${ws.length ? ' ' + ws.map(fmt).join('/') : ''}: ${setsText(sets)}`);
+  });
+  return lines.join('\n');
+}
+// ---------- Storage ----------
+const LS_S = 'ubt.sessions.v1', LS_D = 'ubt.draft.v1';
+let sessions = [];
+let remote = null;
+const state = { tab: 'A', drafts: {}, date: todayISO() };
+
+function todayISO() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+function lsGet(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+async function initRemote() {
+  try {
+    const c = self.claude;
+    if (!c || !c.use) return;
+    const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+    if (!db || !user) return;
+    const uid = await user.id();
+    if (!uid) return;
+    const path = 'data/users/' + uid;
+    const snap = await withTimeout(db.collection(path).get(), 10000);
+    const rs = snap.docs.map(d => d.data()).filter(s => s && s.id && s.entries);
+    remote = { db, path };
+    const byId = new Map(sessions.map(s => [s.id, s]));
+    rs.forEach(s => byId.set(s.id, s));
+    sessions = sortSessions([...byId.values()]);
+    lsSet(LS_S, sessions);
+    for (const s of sessions) {
+      if (!rs.some(r => r.id === s.id)) { try { await db.doc(path + '/' + s.id).set(s); } catch (e) {} }
+    }
+    Object.keys(state.drafts).forEach(k => { if (!touched(state.drafts[k])) delete state.drafts[k]; });
+    render();
+  } catch (e) { /* stay local */ }
+}
+async function saveRemote(s) { if (remote) { try { await remote.db.doc(remote.path + '/' + s.id).set(s); } catch (e) {} } }
+async function deleteRemote(id) { if (remote) { try { await remote.db.doc(remote.path + '/' + id).delete(); } catch (e) {} } }
+
+// ---------- Helpers ----------
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) { if (k == null || k === false) continue; e.append(k.nodeType ? k : document.createTextNode(String(k))); }
+  return e;
+}
+const $ = s => document.querySelector(s);
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
+
+let persistT = null;
+function persist() {
+  clearTimeout(persistT);
+  persistT = setTimeout(() => lsSet(LS_D, { tab: state.tab, drafts: state.drafts, date: state.date }), 250);
+}
+function touched(d) { return !!d && Object.values(d.ex).some(arr => arr.some(s => s.r !== '' || s.d)); }
+
+function ensureDraft(key) {
+  if (state.drafts[key]) return state.drafts[key];
+  const ex = {};
+  PLAN[key].ex.forEach(e => { const t = target(e, sessions); ex[e.id] = t.reps.map(() => ({ w: fmt(t.w), r: '', d: false })); });
+  return (state.drafts[key] = { ex });
+}
+
+// ---------- Rest timer ----------
+let tmr = null, hideT = null;
+const mmss = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+function startTimer(sec, label) {
+  clearInterval(tmr); clearTimeout(hideT);
+  const bar = $('#timer'), tim = $('#ttime');
+  bar.hidden = false; bar.classList.remove('go');
+  $('#tlab').textContent = 'Rest: ' + label;
+  const end = Date.now() + sec * 1000;
+  tim.textContent = mmss(sec);
+  tmr = setInterval(() => {
+    const left = Math.ceil((end - Date.now()) / 1000);
+    if (left > 0) { tim.textContent = mmss(left); return; }
+    clearInterval(tmr); tim.textContent = 'Go!'; bar.classList.add('go');
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+    hideT = setTimeout(() => { bar.hidden = true; }, 8000);
+  }, 250);
+}
+function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidden = true; }
+
+// ---------- Views ----------
+function renderTabs() {
+  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['history', 'History'], ['progress', 'Progress']];
+  const box = $('#tabs'); box.replaceChildren();
+  tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; persist(); render(); window.scrollTo(0, 0); } }, label)));
+}
+
+function viewSession(key) {
+  const plan = PLAN[key], d = ensureDraft(key);
+  const wk = weekNumber(sessions, state.date);
+  const root = h('div', {});
+  root.append(
+    h('h1', {}, plan.name),
+    h('p', { class: 'sub' }, `Week ${wk} · about ${plan.mins} min · rest 2 min between sets (1 min on the warm-up sets)`),
+    h('div', { class: 'card' }, h('label', { class: 'sub', for: 'sdate' }, 'Date'),
+      h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } }))
+  );
+  let lastSs = null;
+  plan.ex.forEach(e => {
+    const t = target(e, sessions);
+    if (e.ss && e.ss !== lastSs) root.append(h('div', { class: 'ss' }, e.ss));
+    if (!e.ss && lastSs) root.append(h('div', { class: 'ss' }, 'Main lifts'));
+    lastSs = e.ss || null;
+    const open = isOpen(e);
+    const unit = e.kind === 'time' ? 's' : ' reps';
+    const aim = `${e.sets} × ${e.lo}-${e.hi}${e.kind === 'time' ? ' s' : ''}`;
+    const wtxt = open ? '' : (t.w == null ? ' · choose a weight' : ` @ ${fmt(t.w)} kg`);
+    const card = h('div', { class: 'card ex' },
+      h('h3', {}, e.name, t.up ? h('span', { class: 'up' }, 'WEIGHT UP') : null),
+      h('p', { class: 'aim' }, aim + wtxt + ' · aim ', h('b', {}, t.reps.join(' / '))),
+      h('p', { class: 'note' }, t.last ? `${t.note}. Last: ${open ? '' : (fmt(t.last.sets[0].w) ? fmt(t.last.sets[0].w) + ' kg × ' : '')}${setsText(t.last.sets)} (${dateLabel(t.last.s.date)})` : t.note)
+    );
+    d.ex[e.id].forEach((s, i) => {
+      const row = h('div', { class: 'set' + (s.d ? ' done' : '') });
+      const rin = h('input', { type: 'number', inputmode: 'numeric', min: '0', placeholder: String(t.reps[i]), value: s.r, 'aria-label': `${e.name} set ${i + 1} ${e.kind === 'time' ? 'seconds' : 'reps'}`, oninput: ev => { s.r = ev.target.value; persist(); } });
+      const win = open ? h('span', { class: 'bw' }, e.kind === 'time' ? 'hold' : 'body wt')
+        : h('input', { type: 'number', inputmode: 'decimal', step: '0.1', min: '0', placeholder: 'kg', value: s.w, 'aria-label': `${e.name} set ${i + 1} weight in kg`, oninput: ev => { s.w = ev.target.value; persist(); } });
+      const tick = h('button', { type: 'button', class: 'tick', 'aria-label': `Mark set ${i + 1} done`, onclick: () => {
+        s.d = !s.d;
+        if (s.d && s.r === '') { s.r = String(t.reps[i]); rin.value = s.r; }
+        row.classList.toggle('done', s.d);
+        if (s.d) startTimer(e.rest || 120, e.name);
+        persist();
+      } }, '✓');
+      row.append(h('span', { class: 'n' }, String(i + 1)), win, h('span', { class: 'x' }, open ? '' : '×'), rin, tick);
+      card.append(row);
+    });
+    root.append(card);
+  });
+  root.append(h('div', { class: 'bar' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(key) }, 'Finish and save workout')));
+  return root;
+}
+
+function finish(key) {
+  const d = state.drafts[key], entries = {};
+  let any = false;
+  PLAN[key].ex.forEach(e => {
+    const sets = d.ex[e.id].map(s => ({ w: isOpen(e) || s.w === '' ? null : parseFloat(s.w), reps: parseInt(s.r, 10) || 0 })).filter(s => s.reps > 0);
+    if (sets.length) { entries[e.id] = sets; any = true; }
+  });
+  if (!any) { toast('Enter at least one set first'); return; }
+  const ts = Date.now();
+  const sess = { id: 's' + ts, ts, date: state.date, plan: key, entries };
+  sessions.push(sess); sortSessions(sessions);
+  lsSet(LS_S, sessions); saveRemote(sess);
+  delete state.drafts[key]; persist(); stopTimer();
+  state.tab = 'history'; state.date = todayISO(); render(); window.scrollTo(0, 0);
+  toast('Saved. Next targets updated');
+}
+
+function copyText(text) {
+  const fallback = () => {
+    const ta = h('textarea', { readonly: true }, text);
+    const m = h('div', { class: 'modal', onclick: ev => { if (ev.target === m) m.remove(); } },
+      h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Select all and copy:'), ta, h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => m.remove() }, 'Close'))));
+    document.body.append(m); ta.focus(); ta.select();
+  };
+  try { navigator.clipboard.writeText(text).then(() => toast('Copied'), fallback); } catch (e) { fallback(); }
+}
+
+function viewHistory() {
+  const root = h('div', {}, h('h1', {}, 'History'), h('p', { class: 'sub' }, `${sessions.length} workout${sessions.length === 1 ? '' : 's'} logged`));
+  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Hyrox and run sessions stay on your Garmin.'), backupCard()); return root; }
+  const wkText = () => {
+    const cut = new Date(); cut.setDate(cut.getDate() - 7);
+    const c = cut.toISOString().slice(0, 10);
+    const rec = sessions.filter(s => s.date >= c).slice().reverse();
+    return (rec.length ? rec : sessions.slice(0, 3).reverse()).map(logText).join('\n\n');
+  };
+  root.append(h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(wkText()) }, 'Copy the last 7 days as text (to send to Claude)'));
+  sessions.forEach(s => {
+    const vol = Object.values(s.entries).reduce((a, sets) => a + volume(sets), 0);
+    let armed = false;
+    const del = h('button', { type: 'button', class: 'btn ghost warn', onclick: ev => {
+      if (!armed) { armed = true; ev.target.textContent = 'Tap again to delete'; setTimeout(() => { armed = false; ev.target.textContent = 'Delete'; }, 3000); return; }
+      sessions = sessions.filter(x => x.id !== s.id); lsSet(LS_S, sessions); deleteRemote(s.id); render(); toast('Deleted');
+    } }, 'Delete');
+    const ids = (PLAN[s.plan] ? PLAN[s.plan].ex.map(e => e.id) : Object.keys(s.entries)).filter(id => s.entries[id]);
+    root.append(h('details', { class: 'card' },
+      h('summary', {}, h('div', { class: 'hl' }, h('b', {}, `${PLAN[s.plan] ? PLAN[s.plan].name : s.plan}`), h('span', {}, `${dateLabel(s.date)} · ${Math.round(vol).toLocaleString('en-GB')} kg total`))),
+      h('ul', { class: 'lines' }, ids.map(id => { const sets = s.entries[id], ex = ALL[id]; const ws = [...new Set(sets.map(x => x.w))].filter(x => x != null); return h('li', {}, h('span', {}, ex ? ex.name : id), h('span', {}, (ws.length ? ws.map(fmt).join('/') + ' kg · ' : '') + setsText(sets))); })),
+      h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(logText(s)) }, 'Copy'), del)));
+  });
+  root.append(backupCard());
+  return root;
+}
+
+function backupCard() {
+  const restore = () => {
+    const ta = h('textarea', { placeholder: 'Paste a backup here' });
+    const m = h('div', { class: 'modal', onclick: ev => { if (ev.target === m) m.remove(); } },
+      h('div', { class: 'card' }, h('p', { class: 'sub' }, 'Paste a backup you copied earlier. Sessions already here are kept.'), ta,
+        h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => m.remove() }, 'Cancel'),
+          h('button', { type: 'button', class: 'btn', onclick: () => {
+            try {
+              const arr = JSON.parse(ta.value);
+              const ok = Array.isArray(arr) ? arr.filter(x => x && x.id && x.date && x.entries && typeof x.entries === 'object') : [];
+              if (!ok.length) { toast('No sessions found in that text'); return; }
+              const byId = new Map(sessions.map(x => [x.id, x]));
+              ok.forEach(x => { if (!byId.has(x.id)) { byId.set(x.id, x); saveRemote(x); } });
+              sessions = sortSessions([...byId.values()]); lsSet(LS_S, sessions); m.remove(); render(); toast('Restored ' + ok.length + ' sessions');
+            } catch (e) { toast('That is not a valid backup'); }
+          } }, 'Restore'))));
+    document.body.append(m); ta.focus();
+  };
+  return h('div', { class: 'card' }, h('div', { class: 'sub' }, 'Backup'),
+    h('p', { class: 'note' }, 'Your sessions are stored on this device. Copy a backup now and then and keep it somewhere safe.'),
+    h('div', { class: 'acts' },
+      h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(JSON.stringify(sessions)) }, 'Copy backup'),
+      h('button', { type: 'button', class: 'btn ghost', onclick: restore }, 'Restore backup')));
+}
+
+let progId = 'incline-press';
+function viewProgress() {
+  const root = h('div', {}, h('h1', {}, 'Progress'), h('p', { class: 'sub' }, 'Pick an exercise to see every session and your next target.'));
+  const sel = h('select', { 'aria-label': 'Exercise', onchange: ev => { progId = ev.target.value; render(); } },
+    Object.values(ALL).map(e => h('option', { value: e.id, selected: e.id === progId }, e.name)));
+  root.append(h('div', { class: 'card' }, sel));
+  const ex = ALL[progId], t = target(ex, sessions);
+  root.append(h('div', { class: 'card' }, h('div', { class: 'sub' }, 'Next target'),
+    h('div', {}, h('span', { class: 'pill' }, `${ex.sets} × ${t.reps.join(' / ')}${isOpen(ex) ? '' : (t.w == null ? '' : ' @ ' + fmt(t.w) + ' kg')}`), t.up ? h('span', { class: 'up' }, 'WEIGHT UP') : null),
+    h('p', { class: 'note' }, t.note)));
+  const rows = sessions.filter(s => s.entries[progId] && s.entries[progId].length);
+  if (!rows.length) { root.append(h('div', { class: 'empty' }, 'No sessions logged for this exercise yet.')); return root; }
+  const tbl = h('table', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Weight'), h('th', {}, 'Reps'), h('th', {}, 'Volume')));
+  rows.forEach((s, i) => {
+    const sets = s.entries[progId], vol = volume(sets), prev = rows[i + 1] ? volume(rows[i + 1].entries[progId]) : null;
+    const diff = prev && vol ? Math.round((vol - prev) / prev * 100) : null;
+    tbl.append(h('tr', {}, h('td', {}, dateLabel(s.date)), h('td', {}, isOpen(ex) ? '-' : fmt(topWeight(sets)) + ' kg'), h('td', {}, setsText(sets)),
+      h('td', {}, vol ? Math.round(vol).toLocaleString('en-GB') : '-', diff != null ? h('span', { class: diff >= 0 ? 'pos' : 'neg' }, ` ${diff >= 0 ? '▲' : '▼'}${Math.abs(diff)}%`) : null)));
+  });
+  root.append(h('div', { class: 'card' }, tbl));
+  return root;
+}
+
+function render() {
+  renderTabs();
+  const app = $('#app'); app.replaceChildren();
+  if (state.tab === 'history') app.append(viewHistory());
+  else if (state.tab === 'progress') app.append(viewProgress());
+  else app.append(viewSession(PLAN[state.tab] ? state.tab : 'A'));
+}
+
+function start(hot) {
+  sessions = sortSessions(lsGet(LS_S, []));
+  const saved = hot && hot.drafts ? hot : lsGet(LS_D, {});
+  if (saved.drafts) state.drafts = saved.drafts;
+  if (saved.tab) state.tab = saved.tab;
+  if (saved.date) state.date = saved.date;
+  $('#tskip').addEventListener('click', stopTimer);
+  try { if (self.claude && self.claude.hot) self.claude.hot.snapshot(() => ({ tab: state.tab, drafts: state.drafts, date: state.date })); } catch (e) {}
+  render();
+  initRemote();
+}
+const hotApi = self.claude && self.claude.hot;
+if (hotApi && hotApi.ready) hotApi.ready(d => start(d || {})); else start((hotApi && hotApi.data) || {});
+try{if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+</script>
+</body></html>
