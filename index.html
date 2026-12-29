@@ -360,7 +360,8 @@ async function syncOnce() {
     Object.keys(state.drafts).forEach(k => { if (!touched(state.drafts[k])) delete state.drafts[k]; });
     render();
   }
-  const same = saved.length === sessions.length && JSON.stringify(sortSessions(saved.slice())) === JSON.stringify(sessions);
+  // The first check always writes the file, even with no workouts yet, so it is clear the link works.
+  const same = cur.status === 200 && saved.length === sessions.length && JSON.stringify(sortSessions(saved.slice())) === JSON.stringify(sessions);
   if (same) return;
   const names = Object.fromEntries(Object.values(ALL).concat(Object.values(HALL)).map(e => [e.id, e.name]));
   const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight. Plans A, B and C are upper body. HA and HB are Hyrox A and B, with one number per round: kmh is run speed, secPer500 is seconds per 500 m, kgPerHand is the carry weight in each hand, plateKg is plates only (the sled adds 40 kg).",\n"exercises":' + JSON.stringify(names)
