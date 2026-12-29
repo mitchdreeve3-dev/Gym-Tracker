@@ -538,7 +538,7 @@ function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidd
 
 // ---------- Views ----------
 function renderTabs() {
-  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['history', 'History'], ['progress', 'Progress'], ['health', 'Health']];
+  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
   const box = $('#tabs'); box.replaceChildren();
   tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; persist(); render(); window.scrollTo(0, 0); } }, label)));
   const on = box.querySelector('.on');
