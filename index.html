@@ -80,6 +80,18 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:6px 4px;border-top:1px solid var(--line);text-align:left}
 th{color:var(--mut);font-weight:600;font-size:12px;border-top:0}
 .pos{color:var(--ok);font-weight:700}.neg{color:var(--warm);font-weight:700}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.tiles .card{margin:0}
+.tiles b{display:block;font-size:24px;line-height:1.2}
+.tiles .note{margin:4px 0 0}
+.chart{display:block;width:100%;height:auto;touch-action:pan-y}
+.chart text{fill:var(--mut);font:12px system-ui}
+.chart .val{fill:var(--ink);font-weight:600}
+.chart .grid{stroke:var(--line)}
+.chart .ln{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round}
+.chart .dot{fill:var(--acc);stroke:var(--card);stroke-width:2}
+.chart .hit{fill:transparent;cursor:pointer}
+.card h2{font-size:16px;margin:0}
 .empty{color:var(--mut);text-align:center;padding:30px 10px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;display:flex;align-items:center;justify-content:center;padding:16px}
 .modal .card{width:100%;max-width:520px}
@@ -246,6 +258,35 @@ function target(ex, sessions) {
   return { w: wk, reps, note: low ? 'Below the range last time: keep the weight and build reps' : 'Same weight, one more rep on each set', last, up: false };
 }
 
+// ---------- Running ----------
+// Runs come from Garmin through runs.json in gym-logs. Nothing is typed in here.
+const EASY_HR = 145;
+const runPace = r => r.sec / r.km;
+const isReps = r => /walk run|interval|threshold|repeats|time trial/i.test(r.name || '');
+const runKind = r => isReps(r) ? 'Intervals' : r.hr == null ? 'Run' : r.hr <= EASY_HR ? 'Easy' : 'Faster';
+const dayGap = (a, b) => Math.round((parseDate(b) - parseDate(a)) / 864e5);
+const clock = sec => { sec = Math.round(sec); const p = n => String(n).padStart(2, '0'), hr = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return (hr ? hr + ':' + p(m) : m) + ':' + p(sec % 60); };
+const meanOf = (a, f) => a.reduce((t, x) => t + f(x), 0) / a.length;
+function cleanRuns(list) {
+  return (Array.isArray(list) ? list : []).filter(r => r && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.km > 0 && r.sec > 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+// Two options for whenever a run happens. Easy runs grow by about half a kilometre, faster ones by 5 seconds per km.
+// After a month without one, both step back.
+function nextRuns(runs, today, sessions) {
+  const easy = runs.filter(r => runKind(r) === 'Easy'), fast = runs.filter(r => runKind(r) === 'Faster' && r.km >= 3);
+  const month = easy.filter(r => dayGap(r.date, today) <= 28);
+  const half = n => Math.round(n * 2) / 2;
+  const km = month.length ? Math.max(3, Math.min(10, half(Math.max(...month.map(r => r.km)) + 0.5))) : easy.length ? Math.max(3, Math.min(8, half(easy[0].km * 0.7))) : 3;
+  const f = fast[0], back = f && dayGap(f.date, today) > 28;
+  const pace = f ? Math.round(runPace(f)) + (back ? 10 : -5) : null;
+  const hard = runs.filter(r => runKind(r) === 'Faster' || runKind(r) === 'Intervals')[0];
+  const hyrox = sessions.find(s => HYROX[s.plan]);
+  const rested = (!hard || dayGap(hard.date, today) >= 7) && (!hyrox || dayGap(hyrox.date, today) >= 2);
+  const recent = runs.length && dayGap(runs[0].date, today) <= 14;
+  return { km, pace, back, last: f, pick: f && rested && recent ? 'fast' : 'easy' };
+}
+
 const parseDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 function mondayOf(iso) { const d = parseDate(iso); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return d; }
 function weekNumber(sessions, iso) {
@@ -276,6 +317,7 @@ function logText(s) {
   return lines.join('\n');
 }
 // ---------- Storage ----------
+const LS_R = 'ubt.runs.v1';
 const LS_S = 'ubt.sessions.v1', LS_D = 'ubt.draft.v1';
 let sessions = [];
 let remote = null;
@@ -371,6 +413,18 @@ async function syncOnce() {
   if (put.status !== 200 && put.status !== 201) throw syncError(put.status === 403 || put.status === 404 ? 'This key can read gym-logs but not save to it. Set Contents to Read and write.' : 'GitHub did not save the log (' + put.status + ').');
 }
 
+// Claude writes runs.json from Garmin. The app only ever reads it, and a problem here never affects the workout log.
+async function loadRuns() {
+  try {
+    const r = await gh('/contents/runs.json');
+    if (r.status !== 200) return;
+    const d = JSON.parse(b64dec(r.body.content));
+    if (!Array.isArray(d.runs) || JSON.stringify(d) === JSON.stringify(lsGet(LS_R, null))) return;
+    lsSet(LS_R, d);
+    if (state.tab === 'run') render();
+  } catch (e) { /* keep the last copy */ }
+}
+
 async function syncNow() {
   if (!canSync() || !sync.key) return;
   if (sync.busy) { sync.again = true; return; }
@@ -381,6 +435,7 @@ async function syncNow() {
     catch (e) { sync.err = e.shown ? e.message : 'No connection. Your workouts are safe here and will send next time you open the app online.'; }
     if (!sync.again) break;
   }
+  if (!sync.err) await loadRuns();
   sync.busy = false; showSync();
 }
 
@@ -468,7 +523,7 @@ function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidd
 
 // ---------- Views ----------
 function renderTabs() {
-  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['history', 'History'], ['progress', 'Progress']];
+  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['history', 'History'], ['progress', 'Progress']];
   const box = $('#tabs'); box.replaceChildren();
   tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; persist(); render(); window.scrollTo(0, 0); } }, label)));
   const on = box.querySelector('.on');
@@ -609,7 +664,7 @@ function copyText(text) {
 
 function viewHistory() {
   const root = h('div', {}, h('h1', {}, 'History'), h('p', { class: 'sub' }, `${sessions.length} workout${sessions.length === 1 ? '' : 's'} logged`));
-  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Easy runs stay on your Garmin.'), syncCard() || '', backupCard()); return root; }
+  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Your runs are in the Running tab.'), syncCard() || '', backupCard()); return root; }
   const wkText = () => {
     const cut = new Date(); cut.setDate(cut.getDate() - 7);
     const c = cut.toISOString().slice(0, 10);
@@ -660,6 +715,79 @@ function backupCard() {
       h('button', { type: 'button', class: 'btn ghost', onclick: restore }, 'Restore backup')));
 }
 
+function paceChart(list, label) {
+  const NS = 'http://www.w3.org/2000/svg', W = 340, H = 150, L = 40, R = 14, T = 26, B = 22;
+  const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+  const pts = list.slice().reverse(), ps = pts.map(runPace);
+  const step = Math.max(...ps) - Math.min(...ps) > 90 ? 60 : 30;
+  const lo = Math.floor((Math.min(...ps) - 5) / step) * step, hi = Math.ceil((Math.max(...ps) + 5) / step) * step;
+  const t0 = +parseDate(pts[0].date), span = +parseDate(pts[pts.length - 1].date) - t0 || 1;
+  const x = r => L + 8 + (parseDate(r.date) - t0) / span * (W - L - R - 8), y = p => T + (p - lo) / (hi - lo) * (H - T - B);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'group', 'aria-label': label });
+  for (let p = lo; p <= hi; p += step) svg.append(el('line', { x1: L, x2: W - R, y1: y(p), y2: y(p), class: 'grid' }), el('text', { x: L - 6, y: y(p) + 4, 'text-anchor': 'end' }, clock(p)));
+  const mon = r => parseDate(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  svg.append(el('text', { x: L + 8, y: H - 5 }, mon(pts[0])), el('text', { x: W - R, y: H - 5, 'text-anchor': 'end' }, mon(pts[pts.length - 1])));
+  svg.append(el('path', { class: 'ln', d: pts.map((r, i) => (i ? 'L' : 'M') + x(r).toFixed(1) + ' ' + y(runPace(r)).toFixed(1)).join('') }));
+  const read = el('text', { x: W - R, y: 13, 'text-anchor': 'end', class: 'val' });
+  const dots = pts.map(r => el('circle', { cx: x(r), cy: y(runPace(r)), r: 4, class: 'dot' }));
+  const show = i => { dots.forEach((d, j) => d.setAttribute('r', j === i ? 6 : 4)); const r = pts[i]; read.textContent = `${mon(r)}: ${clock(runPace(r))} /km, ${fmt(r.km)} km` + (r.hr ? `, HR ${r.hr}` : ''); };
+  svg.append(...dots, read);
+  const pick = ev => { const b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width * W; let n = 0; pts.forEach((r, i) => { if (Math.abs(x(r) - px) < Math.abs(x(pts[n]) - px)) n = i; }); show(n); };
+  const hit = el('rect', { x: 0, y: 0, width: W, height: H, class: 'hit' });
+  hit.addEventListener('pointerdown', pick); hit.addEventListener('pointermove', pick);
+  svg.append(hit); show(pts.length - 1);
+  return svg;
+}
+
+function viewRun() {
+  const data = lsGet(LS_R, null), runs = cleanRuns(data && data.runs), today = todayISO();
+  const root = h('div', {}, h('h1', {}, 'Running'));
+  if (!runs.length) {
+    root.append(h('div', { class: 'empty' }, !canSync() ? 'Your Garmin runs show in the home screen app, not in this version.'
+      : sync.key ? 'No runs here yet. They load from your private log when you open the app online.'
+      : 'Turn on "Send to Claude automatically" in History and your Garmin runs will show here.'));
+    return root;
+  }
+  root.append(h('p', { class: 'sub' }, 'From your Garmin' + (data.updated ? ', updated ' + dateLabel(data.updated) : '') + '. Nothing to log here.'));
+
+  const n = nextRuns(runs, today, sessions), tag = k => n.pick === k ? h('span', { class: 'up' }, 'DO THIS NEXT') : null;
+  const opts = [h('div', {}, h('h3', {}, 'Easy run', tag('easy')), h('p', { class: 'aim' }, h('b', {}, fmt(n.km) + ' km'), ` with heart rate under ${EASY_HR}`), h('p', { class: 'note' }, 'Go as slowly as you need to. Pace does not matter on this one.'))];
+  if (n.pace) opts.push(h('div', {}, h('h3', {}, 'Faster run', tag('fast')), h('p', { class: 'aim' }, h('b', {}, `5 km at ${clock(n.pace)} /km`), ` (${clock(n.pace * 5)})`),
+    h('p', { class: 'note' }, `${n.back ? 'It has been over a month, so start a little slower than last time.' : '5 seconds per km quicker than last time.'} Last: ${fmt(n.last.km)} km at ${clock(runPace(n.last))} /km (${dateLabel(n.last.date)})`)));
+  if (n.pick === 'fast') opts.reverse();
+  root.append(h('div', { class: 'card ex' }, h('div', { class: 'sub' }, 'Next time you run'), opts, h('p', { class: 'note' }, "If your week's plan has a run in it, follow that instead.")));
+
+  const within = (a, b) => runs.filter(r => { const d = dayGap(r.date, today); return d >= a && d < b; });
+  const now = within(0, 28), prev = within(28, 56), km = a => fmt(a.reduce((t, r) => t + r.km, 0)) || '0';
+  root.append(h('div', { class: 'tiles' },
+    h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Last 4 weeks'), h('b', {}, km(now) + ' km'), h('p', { class: 'note' }, `${now.length} run${now.length === 1 ? '' : 's'}. 4 weeks before: ${km(prev)} km`)),
+    h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Last run'), h('b', {}, dayGap(runs[0].date, today) <= 0 ? 'Today' : dayGap(runs[0].date, today) === 1 ? 'Yesterday' : dayGap(runs[0].date, today) + ' days ago'), h('p', { class: 'note' }, `${fmt(runs[0].km)} km at ${clock(runPace(runs[0]))} /km`))));
+
+  const chart = (kind, title, note) => {
+    const all = runs.filter(r => runKind(r) === kind && r.km >= 3);
+    if (all.length < 2) return;
+    const list = all.slice(0, 12);
+    let line = '';
+    if (all.length >= 6) {
+      const d = Math.round(meanOf(all.slice(3, 6), runPace) - meanOf(all.slice(0, 3), runPace));
+      line = Math.abs(d) < 5 ? 'Your last 3 are level with the 3 before. ' : `Your last 3 average ${clock(Math.abs(d))} per km ${d > 0 ? 'quicker' : 'slower'} than the 3 before. `;
+    }
+    root.append(h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'note' }, line + note), paceChart(list, title + ', pace per km')));
+  };
+  chart('Easy', 'Easy run pace', `Heart rate ${EASY_HR} or under. Quicker at the same heart rate means you are getting fitter. Higher on the chart is quicker.`);
+  chart('Faster', 'Faster run pace', `Heart rate over ${EASY_HR}. Intervals are left out. Higher on the chart is quicker.`);
+
+  const bests = (Array.isArray(data.bests) ? data.bests : []).filter(b => b && b.name && b.sec > 0 && b.date);
+  if (bests.length) root.append(h('div', { class: 'card' }, h('h2', {}, 'Best times'), h('p', { class: 'note' }, 'Your quickest stretch at each distance in the Garmin runs on file. An older best may be missing.'),
+    h('table', {}, bests.map(b => h('tr', {}, h('td', {}, b.name), h('td', {}, clock(b.sec)), h('td', {}, parseDate(b.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })))))));
+
+  const rows = list => h('table', {}, h('tr', {}, ['Date', 'Type', 'km', 'Pace', 'HR'].map(t => h('th', {}, t))),
+    list.map(r => h('tr', {}, h('td', {}, parseDate(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })), h('td', {}, runKind(r)), h('td', {}, fmt(r.km)), h('td', {}, clock(runPace(r))), h('td', {}, r.hr || '-'))));
+  root.append(h('div', { class: 'card' }, h('h2', {}, 'Your runs'), rows(runs.slice(0, 10)),
+    runs.length > 10 ? h('details', {}, h('summary', { class: 'btn ghost', style: 'text-align:center;margin-top:10px' }, `Show ${runs.length - 10} older runs`), rows(runs.slice(10))) : null));
+  return root;
+}
+
 let progId = 'incline-press';
 function viewProgress() {
   const root = h('div', {}, h('h1', {}, 'Progress'), h('p', { class: 'sub' }, 'Pick an exercise to see every session and your next target.'));
@@ -695,6 +823,7 @@ function render() {
   const app = $('#app'); app.replaceChildren();
   if (state.tab === 'history') app.append(viewHistory());
   else if (state.tab === 'progress') app.append(viewProgress());
+  else if (state.tab === 'run') app.append(viewRun());
   else if (HYROX[state.tab]) app.append(viewHyrox(state.tab));
   else app.append(viewSession(PLAN[state.tab] ? state.tab : 'A'));
 }
