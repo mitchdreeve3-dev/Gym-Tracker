@@ -11,3 +11,7 @@ History has a "Send to Claude automatically" card. Once turned on, every workout
 ## Running
 
 The Running tab only shows runs, it does not record them. Claude reads them from Garmin and saves them to `runs.json` in `gym-logs`, and the app reads that file with the same access key. Easy means an average heart rate of 145 or under. Runs named as intervals, threshold, repeats, walk run or time trial are left out of the pace charts.
+
+## Health
+
+The Health tab only shows data, it does not record any. Claude reads it from Garmin and saves it to `health.json` in `gym-logs`: daily readings, a written review and weekly, monthly and yearly targets. The app reads that file with the same access key and works out progress towards each target. Personal data belongs in that private file, never in this repository.
