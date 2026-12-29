@@ -3,3 +3,7 @@
 A home screen workout tracker for Upper A, B and C. Log weight and reps for every set and get progressive targets each week.
 
 Open the Pages link on your iPhone in Safari, then tap Share and Add to Home Screen. Your sessions are stored on the device. Use the Backup buttons in the History tab to copy or restore them.
+
+## Automatic sending
+
+History has a "Send to Claude automatically" card. Once turned on, every workout is saved to `workouts.json` in the private `gym-logs` repository. It needs a fine-grained GitHub access key limited to that repository with Contents set to Read and write. The key is stored only on the phone. Workouts done offline are sent the next time the app is opened with a connection.
