@@ -10,7 +10,7 @@ History has a "Send to Claude automatically" card. Once turned on, every workout
 
 ## Home
 
-The app always opens on Home. It shows the week's sessions with ticks, today's session and food targets, and the weekly health goals. An unfinished workout stays saved and shows at the top. Claude writes the week to `plan.json` in `gym-logs`, and the app reads it with the same access key.
+The app opens on Home, unless a workout is in progress: then it opens on that workout. In progress means something is filled in and it was last touched under two hours ago. It shows the week's sessions with ticks, today's session and food targets, and the weekly health goals. An unfinished workout stays saved and shows at the top. Claude writes the week to `plan.json` in `gym-logs`, and the app reads it with the same access key.
 
 ## Running
 
