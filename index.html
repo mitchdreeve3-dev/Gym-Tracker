@@ -312,6 +312,25 @@ function nextRuns(runs, today, sessions) {
   return { km, pace, back, last: f, pick: f && rested && recent ? 'fast' : 'easy' };
 }
 
+// ---------- Cycling ----------
+// Rides come from Garmin (Zwift sends them there) through rides.json in gym-logs. Watts are only compared indoors, on the same trainer.
+const EASY_RIDE_HR = 140;
+// Average and normalised power drift apart when a ride goes hard and easy in turns.
+const rideKind = r => r.place === 'out' ? 'Outdoor' : /ramp test|ftp test/i.test(r.name || '') ? 'Test'
+  : /interval|vo2|threshold|\d%/i.test(r.name || '') || (r.watts && r.np / r.watts >= 1.11) ? 'Intervals' : r.hr == null ? 'Ride' : r.hr <= EASY_RIDE_HR ? 'Easy' : 'Faster';
+const cleanRides = list => (Array.isArray(list) ? list : []).filter(r => r && /^\d{4}-\d\d-\d\d$/.test(r.date) && r.sec > 0)
+  .sort((a, b) => b.date.localeCompare(a.date));
+// Easy rides grow by 5 minutes up to an hour. The harder one is 3 x 8 minutes at 90% of the last test, or 80% after a month off the bike.
+function nextRides(rides, tests, runs, today, sessions) {
+  const ago = r => r ? dayGap(r.date, today) : Infinity;
+  const month = rides.filter(r => ago(r) <= 28), easy = month.filter(r => rideKind(r) === 'Easy');
+  const min = easy.length ? Math.max(30, Math.min(60, Math.round(Math.max(...easy.map(r => r.sec)) / 300) * 5 + 5)) : month.length ? 40 : 30;
+  const test = tests[0], back = !month.length, watts = test ? Math.round(test.watts * (back ? 0.8 : 0.9) / 5) * 5 : null;
+  const hardRide = rides.find(r => /Faster|Intervals|Test/.test(rideKind(r))), hardRun = runs.find(r => /Faster|Intervals/.test(runKind(r)));
+  const rested = ago(hardRide) >= 7 && ago(hardRun) >= 2 && ago(sessions.find(s => HYROX[s.plan])) >= 2;
+  return { min, back, test, watts, pick: watts && rested && ago(rides[0]) <= 14 ? 'fast' : 'easy' };
+}
+
 const parseDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
 function mondayOf(iso) { const d = parseDate(iso); const k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k); return d; }
 function weekNumber(sessions, iso) {
@@ -342,7 +361,7 @@ function logText(s) {
   return lines.join('\n');
 }
 // ---------- Storage ----------
-const LS_R = 'ubt.runs.v1', LS_H = 'ubt.health.v1', LS_P = 'ubt.plan.v1';
+const LS_R = 'ubt.runs.v1', LS_B = 'ubt.rides.v1', LS_H = 'ubt.health.v1', LS_P = 'ubt.plan.v1';
 const LS_S = 'ubt.sessions.v1', LS_D = 'ubt.draft.v1';
 let sessions = [];
 let remote = null;
@@ -438,7 +457,7 @@ async function syncOnce() {
   if (put.status !== 200 && put.status !== 201) throw syncError(put.status === 403 || put.status === 404 ? 'This key can read gym-logs but not save to it. Set Contents to Read and write.' : 'GitHub did not save the log (' + put.status + ').');
 }
 
-// Claude writes runs.json and health.json from Garmin, and plan.json with each week's sessions. The app only ever reads them, and a problem here never affects the workout log.
+// Claude writes runs.json, rides.json and health.json from Garmin, and plan.json with each week's sessions. The app only ever reads them, and a problem here never affects the workout log.
 async function loadData(file, key, list, tab) {
   try {
     const r = await gh('/contents/' + file);
@@ -460,7 +479,7 @@ async function syncNow() {
     catch (e) { sync.err = e.shown ? e.message : 'No connection. Your workouts are safe here and will send next time you open the app online.'; }
     if (!sync.again) break;
   }
-  if (!sync.err) await Promise.all([loadData('runs.json', LS_R, 'runs', 'run'), loadData('health.json', LS_H, 'days', 'health'), loadData('plan.json', LS_P, 'weeks', 'home')]);
+  if (!sync.err) await Promise.all([loadData('runs.json', LS_R, 'runs', 'run'), loadData('rides.json', LS_B, 'rides', 'ride'), loadData('health.json', LS_H, 'days', 'health'), loadData('plan.json', LS_P, 'weeks', 'home')]);
   sync.busy = false; showSync();
 }
 
@@ -554,7 +573,7 @@ function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidd
 // ---------- Views ----------
 function openTab(k) { state.tab = k; persist(); render(); window.scrollTo(0, 0); }
 function renderTabs() {
-  const tabs = [['home', 'Home'], ['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
+  const tabs = [['home', 'Home'], ['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['ride', 'Cycling'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
   const box = $('#tabs'); box.replaceChildren();
   tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => openTab(k) }, label)));
   const on = box.querySelector('.on');
@@ -695,7 +714,7 @@ function copyText(text) {
 
 function viewHistory() {
   const root = h('div', {}, h('h1', {}, 'History'), h('p', { class: 'sub' }, `${sessions.length} workout${sessions.length === 1 ? '' : 's'} logged`));
-  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Your runs are in the Running tab.'), syncCard() || '', backupCard()); return root; }
+  if (!sessions.length) { root.append(h('div', { class: 'empty' }, 'Nothing logged yet. Finish your first session and it appears here. Your runs and rides are in the Running and Cycling tabs.'), syncCard() || '', backupCard()); return root; }
   const wkText = () => {
     const cut = new Date(); cut.setDate(cut.getDate() - 7);
     const c = cut.toISOString().slice(0, 10);
@@ -746,22 +765,24 @@ function backupCard() {
       h('button', { type: 'button', class: 'btn ghost', onclick: restore }, 'Restore backup')));
 }
 
-function paceChart(list, label) {
+const PACE = { v: runPace, tick: clock, step: ps => Math.max(...ps) - Math.min(...ps) > 90 ? 60 : 30, show: r => `${clock(runPace(r))} /km, ${fmt(r.km)} km` + (r.hr ? `, HR ${r.hr}` : '') };
+const WATTS = { up: true, v: r => r.watts, tick: String, step: ps => Math.max(...ps) - Math.min(...ps) > 60 ? 40 : 20, show: r => `${Math.round(r.watts)} W` + (r.sec ? `, ${Math.round(r.sec / 60)} min` : '') + (r.hr ? `, HR ${r.hr}` : '') };
+// Quicker paces and higher watts both sit higher on the chart.
+function trendChart(list, label, o) {
   const NS = 'http://www.w3.org/2000/svg', W = 340, H = 150, L = 40, R = 14, T = 26, B = 22;
   const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
-  const pts = list.slice().reverse(), ps = pts.map(runPace);
-  const step = Math.max(...ps) - Math.min(...ps) > 90 ? 60 : 30;
+  const pts = list.slice().reverse(), ps = pts.map(o.v), step = o.step(ps);
   const lo = Math.floor((Math.min(...ps) - 5) / step) * step, hi = Math.ceil((Math.max(...ps) + 5) / step) * step;
   const t0 = +parseDate(pts[0].date), span = +parseDate(pts[pts.length - 1].date) - t0 || 1;
-  const x = r => L + 8 + (parseDate(r.date) - t0) / span * (W - L - R - 8), y = p => T + (p - lo) / (hi - lo) * (H - T - B);
+  const x = r => L + 8 + (parseDate(r.date) - t0) / span * (W - L - R - 8), y = p => T + (o.up ? hi - p : p - lo) / (hi - lo) * (H - T - B);
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'group', 'aria-label': label });
-  for (let p = lo; p <= hi; p += step) svg.append(el('line', { x1: L, x2: W - R, y1: y(p), y2: y(p), class: 'grid' }), el('text', { x: L - 6, y: y(p) + 4, 'text-anchor': 'end' }, clock(p)));
+  for (let p = lo; p <= hi; p += step) svg.append(el('line', { x1: L, x2: W - R, y1: y(p), y2: y(p), class: 'grid' }), el('text', { x: L - 6, y: y(p) + 4, 'text-anchor': 'end' }, o.tick(p)));
   const mon = r => parseDate(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   svg.append(el('text', { x: L + 8, y: H - 5 }, mon(pts[0])), el('text', { x: W - R, y: H - 5, 'text-anchor': 'end' }, mon(pts[pts.length - 1])));
-  svg.append(el('path', { class: 'ln', d: pts.map((r, i) => (i ? 'L' : 'M') + x(r).toFixed(1) + ' ' + y(runPace(r)).toFixed(1)).join('') }));
+  svg.append(el('path', { class: 'ln', d: pts.map((r, i) => (i ? 'L' : 'M') + x(r).toFixed(1) + ' ' + y(o.v(r)).toFixed(1)).join('') }));
   const read = el('text', { x: W - R, y: 13, 'text-anchor': 'end', class: 'val' });
-  const dots = pts.map(r => el('circle', { cx: x(r), cy: y(runPace(r)), r: 4, class: 'dot' }));
-  const show = i => { dots.forEach((d, j) => d.setAttribute('r', j === i ? 6 : 4)); const r = pts[i]; read.textContent = `${mon(r)}: ${clock(runPace(r))} /km, ${fmt(r.km)} km` + (r.hr ? `, HR ${r.hr}` : ''); };
+  const dots = pts.map(r => el('circle', { cx: x(r), cy: y(o.v(r)), r: 4, class: 'dot' }));
+  const show = i => { dots.forEach((d, j) => d.setAttribute('r', j === i ? 6 : 4)); const r = pts[i]; read.textContent = `${mon(r)}: ${o.show(r)}`; };
   svg.append(...dots, read);
   const pick = ev => { const b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width * W; let n = 0; pts.forEach((r, i) => { if (Math.abs(x(r) - px) < Math.abs(x(pts[n]) - px)) n = i; }); show(n); };
   const hit = el('rect', { x: 0, y: 0, width: W, height: H, class: 'hit' });
@@ -803,7 +824,7 @@ function viewRun() {
       const d = Math.round(meanOf(all.slice(3, 6), runPace) - meanOf(all.slice(0, 3), runPace));
       line = Math.abs(d) < 5 ? 'Your last 3 are level with the 3 before. ' : `Your last 3 average ${clock(Math.abs(d))} per km ${d > 0 ? 'quicker' : 'slower'} than the 3 before. `;
     }
-    root.append(h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'note' }, line + note), paceChart(list, title + ', pace per km')));
+    root.append(h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'note' }, line + note), trendChart(list, title + ', pace per km', PACE)));
   };
   chart('Easy', 'Easy run pace', `Heart rate ${EASY_HR} or under. Quicker at the same heart rate means you are getting fitter. Higher on the chart is quicker.`);
   chart('Faster', 'Faster run pace', `Heart rate over ${EASY_HR}. Intervals are left out. Higher on the chart is quicker.`);
@@ -816,6 +837,60 @@ function viewRun() {
     list.map(r => h('tr', {}, h('td', {}, parseDate(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })), h('td', {}, runKind(r)), h('td', {}, fmt(r.km)), h('td', {}, clock(runPace(r))), h('td', {}, r.hr || '-'))));
   root.append(h('div', { class: 'card' }, h('h2', {}, 'Your runs'), rows(runs.slice(0, 10)),
     runs.length > 10 ? h('details', {}, h('summary', { class: 'btn ghost', style: 'text-align:center;margin-top:10px' }, `Show ${runs.length - 10} older runs`), rows(runs.slice(10))) : null));
+  return root;
+}
+
+function viewRide() {
+  const data = lsGet(LS_B, null), rides = cleanRides(data && data.rides), today = todayISO();
+  const root = h('div', {}, h('h1', {}, 'Cycling'));
+  if (!rides.length) {
+    root.append(h('div', { class: 'empty' }, !canSync() ? 'Your Zwift and Garmin rides show in the home screen app, not in this version.'
+      : sync.key ? 'No rides here yet. They load from your private log when you open the app online.'
+      : 'Turn on "Send to Claude automatically" in History and your Zwift and Garmin rides will show here.'));
+    return root;
+  }
+  root.append(h('p', { class: 'sub' }, 'Zwift and outdoor rides from your Garmin' + (data.updated ? ', updated ' + dateLabel(data.updated) : '') + '. Nothing to log here.'));
+
+  const tests = arr(data.tests).filter(t => t && t.date && t.watts > 0).sort((a, b) => b.date.localeCompare(a.date));
+  const n = nextRides(rides, tests, cleanRuns((lsGet(LS_R, null) || {}).runs), today, sessions), tag = k => n.pick === k ? h('span', { class: 'up' }, 'DO THIS NEXT') : null;
+  const steady = kind => rides.filter(r => rideKind(r) === kind && r.watts && r.sec >= 1200), lastEasy = steady('Easy')[0];
+  const opts = [h('div', {}, h('h3', {}, 'Easy ride', tag('easy')), h('p', { class: 'aim' }, h('b', {}, n.min + ' min'), ` with heart rate under ${EASY_RIDE_HR}`),
+    h('p', { class: 'note' }, (n.back ? 'It has been over a month, so start short. ' : '') + 'You should be able to talk in full sentences.' + (lastEasy ? ` Last easy ride with power: ${Math.round(lastEasy.watts)} W (${dateLabel(lastEasy.date)}).` : '')))];
+  if (n.watts) opts.push(h('div', {}, h('h3', {}, 'Harder ride', tag('fast')), h('p', { class: 'aim' }, h('b', {}, `3 × 8 min at ${n.watts} W`), ', 4 min easy between'),
+    h('p', { class: 'note' }, `About 50 min with a 10 min warm-up and 8 min cool-down. ${n.back ? 'Set at 80% of your last test because it has been over a month.' : 'Set at 90% of your last test.'}`)));
+  if (n.pick === 'fast') opts.reverse();
+  root.append(h('div', { class: 'card ex' }, h('div', { class: 'sub' }, 'Next time you ride'), opts, h('p', { class: 'note' }, "If your week's plan has a ride in it, follow that instead.")));
+
+  const within = (a, b) => rides.filter(r => { const d = dayGap(r.date, today); return d >= a && d < b; });
+  const now = within(0, 28), prev = within(28, 56), time = a => { const m = Math.round(a.reduce((t, r) => t + r.sec, 0) / 60); return m < 60 ? m + ' min' : hm(m); };
+  const last = rides[0], gap = dayGap(last.date, today);
+  root.append(h('div', { class: 'tiles' },
+    h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Last 4 weeks'), h('b', {}, time(now)), h('p', { class: 'note' }, `${now.length} ride${now.length === 1 ? '' : 's'}. 4 weeks before: ${time(prev)}`)),
+    h('div', { class: 'card' }, h('span', { class: 'sub' }, 'Last ride'), h('b', {}, gap <= 0 ? 'Today' : gap === 1 ? 'Yesterday' : gap + ' days ago'), h('p', { class: 'note' }, `${Math.round(last.sec / 60)} min` + (last.watts ? ` at ${Math.round(last.watts)} W` : last.km ? `, ${fmt(last.km)} km` : '')))));
+
+  if (tests.length) {
+    const d = tests[1] ? Math.round(tests[0].watts - tests[1].watts) : 0;
+    root.append(h('div', { class: 'card' }, h('h2', {}, 'Fitness test'), h('p', { class: 'note' }, `About ${Math.round(tests[0].watts)} W on ${dateLabel(tests[0].date)}` + (d ? `, ${Math.abs(d)} W ${d > 0 ? 'up' : 'down'} on the test before` : '')
+      + '. This is roughly the power you could hold for up to an hour (FTP), worked out as 75% of your best minute in a Zwift ramp test. Zwift may show a slightly different number.'),
+      tests.length > 1 ? trendChart(tests.slice(0, 12), 'Fitness test, watts', WATTS) : null));
+  }
+  const chart = (kind, title, note) => {
+    const all = steady(kind);
+    if (all.length < 2) return;
+    let line = '';
+    if (all.length >= 6) {
+      const d = Math.round(meanOf(all.slice(0, 3), WATTS.v) - meanOf(all.slice(3, 6), WATTS.v));
+      line = Math.abs(d) < 5 ? 'Your last 3 are level with the 3 before. ' : `Your last 3 average ${Math.abs(d)} W ${d > 0 ? 'more' : 'less'} than the 3 before. `;
+    }
+    root.append(h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'note' }, line + note), trendChart(all.slice(0, 12), title + ', average watts', WATTS)));
+  };
+  chart('Easy', 'Easy ride power', `Indoor rides at heart rate ${EASY_RIDE_HR} or under. More watts at the same heart rate means you are getting fitter.`);
+  chart('Faster', 'Faster ride power', `Indoor rides with heart rate over ${EASY_RIDE_HR}. Intervals and tests are left out.`);
+
+  const rows = list => h('table', {}, h('tr', {}, ['Date', 'Type', 'Min', 'km', 'Watts', 'HR'].map(t => h('th', {}, t))),
+    list.map(r => h('tr', {}, h('td', {}, parseDate(r.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })), h('td', {}, rideKind(r)), h('td', {}, Math.round(r.sec / 60)), h('td', {}, fmt(r.km) || '-'), h('td', {}, r.watts ? Math.round(r.watts) : '-'), h('td', {}, r.hr || '-'))));
+  root.append(h('div', { class: 'card' }, h('h2', {}, 'Your rides'), rows(rides.slice(0, 10)),
+    rides.length > 10 ? h('details', {}, h('summary', { class: 'btn ghost', style: 'text-align:center;margin-top:10px' }, `Show ${rides.length - 10} older rides`), rows(rides.slice(10))) : null));
   return root;
 }
 
@@ -891,12 +966,12 @@ function goalRow(t, n, extra) {
 
 // ---------- Home ----------
 // The week's sessions and food targets come from plan.json in gym-logs, the health goals from health.json. Ticks are worked out here.
-// A day's plan is a session key (A, B, C, HA, HB), 'run', or missing for a rest day.
+// A day's plan is a session key (A, B, C, HA, HB), 'run', 'ride', or missing for a rest day.
 function weekPlan(today) {
   const start = isoOf(mondayOf(today)), end = daysBack(start, -6), data = lsGet(LS_P, null);
   const week = arr(data && data.weeks).find(w => w && w.start === start);
   const inWeek = x => x.date >= start && x.date <= end;
-  const left = { run: cleanRuns((lsGet(LS_R, null) || {}).runs).filter(inWeek).length };
+  const left = { run: cleanRuns((lsGet(LS_R, null) || {}).runs).filter(inWeek).length, ride: cleanRides((lsGet(LS_B, null) || {}).rides).filter(inWeek).length };
   sessions.filter(inWeek).forEach(s => { left[s.plan] = (left[s.plan] || 0) + 1; });
   const did = { ...left };
   const days = arr(week && week.days).filter(d => d && /^\d{4}-\d\d-\d\d$/.test(d.date)).sort((a, b) => a.date.localeCompare(b.date))
@@ -905,8 +980,8 @@ function weekPlan(today) {
 }
 function viewHome() {
   const today = todayISO(), wk = weekPlan(today), days = wk.days;
-  const isRun = d => d.plan === 'run', isHy = d => !!HYROX[d.plan], isUp = d => !!PLAN[d.plan];
-  const title = d => isRun(d) ? 'Easy run' + (d.km ? ' ' + fmt(d.km) + ' km' : '') : d.plan ? planName(d.plan) : 'Rest day';
+  const isRun = d => d.plan === 'run', isRide = d => d.plan === 'ride', isHy = d => !!HYROX[d.plan], isUp = d => !!PLAN[d.plan];
+  const title = d => isRun(d) ? 'Easy run' + (d.km ? ' ' + fmt(d.km) + ' km' : '') : isRide(d) ? 'Easy ride' + (d.min ? ' ' + d.min + ' min' : '') : d.plan ? planName(d.plan) : 'Rest day';
   const root = h('div', {}, h('h1', {}, 'Your week'), h('p', { class: 'sub' }, `${dateLabel(wk.start)} to ${dateLabel(wk.end)}`));
 
   Object.keys(state.drafts).filter(k => (PLAN[k] || HYROX[k]) && touched(state.drafts[k])).forEach(k => {
@@ -929,24 +1004,25 @@ function viewHome() {
     root.append(h('div', { class: 'card today' }, h('div', { class: 'sub', style: 'margin:0' }, 'Today'), h('h2', {}, title(now) + (now.done ? ' ✓' : '')),
       now.done ? h('p', { class: 'note', style: 'margin:0' }, 'Done. Nice work.') : now.note ? h('p', { class: 'note', style: 'margin:0' }, now.note) : null,
       kcal ? h('p', { class: 'note', style: 'margin:4px 0 0' }, h('b', {}, 'Food: '), `${kcal.toLocaleString('en-GB')} kcal` + (f.protein ? `, ${f.protein} g protein` : '')) : null,
-      now.plan && !now.done && !begun ? h('button', { type: 'button', class: 'btn', onclick: () => openTab(now.plan) }, isRun(now) ? 'See your running' : 'Start ' + planName(now.plan)) : null));
+      now.plan && !now.done && !begun ? h('button', { type: 'button', class: 'btn', onclick: () => openTab(now.plan) }, isRun(now) ? 'See your running' : isRide(now) ? 'See your cycling' : 'Start ' + planName(now.plan)) : null));
   }
 
   // With no plan loaded, fall back to the usual three uppers and one Hyrox.
   const sum = ks => ks.reduce((t, k) => t + (wk.did[k] || 0), 0);
   const tile = (label, n, of) => of ? h('div', { class: 'card' }, h('span', { class: 'sub' }, label), h('b', { class: n >= of ? 'pos' : '' }, `${n} of ${of}`)) : null;
   root.append(h('h2', { style: 'font-size:16px;margin:18px 4px 0' }, 'Training goals'),
-    h('div', { class: 'tiles' + (days.some(isRun) ? ' three' : '') },
+    h('div', { class: 'tiles' + ([isUp, isHy, isRun, isRide].filter(f => days.some(f)).length === 3 ? ' three' : '') },
       tile('Upper body', sum(Object.keys(PLAN)), days.length ? days.filter(isUp).length : 3),
       tile('Hyrox', sum(Object.keys(HYROX)), days.length ? days.filter(isHy).length : 1),
-      tile('Runs', wk.did.run, days.filter(isRun).length)));
+      tile('Runs', wk.did.run, days.filter(isRun).length),
+      tile('Rides', wk.did.ride, days.filter(isRide).length)));
   if (days.length) root.append(h('div', { class: 'card' }, days.map(d => {
     const name = parseDate(d.date).toLocaleDateString('en-GB', { weekday: 'short' });
     const st = d.done ? h('span', { class: 'st good' }, '✓ Done') : h('span', { class: 'st' }, d.date === today ? 'Today' : d.plan && d.date < today ? 'Not logged' : '');
     const cls = 'day' + (d.date === today ? ' now' : '') + (d.plan ? '' : ' off');
     return d.plan ? h('button', { type: 'button', class: cls, onclick: () => openTab(d.plan) }, h('span', {}, name), h('span', {}, title(d)), st)
       : h('div', { class: cls }, h('span', {}, name), h('span', {}, title(d)), st);
-  }), days.some(isRun) ? h('p', { class: 'note', style: 'margin:8px 0 0' }, 'Runs tick off once your Garmin data arrives in the evening.') : null));
+  }), days.some(d => isRun(d) || isRide(d)) ? h('p', { class: 'note', style: 'margin:8px 0 0' }, 'Runs and rides tick off once your Garmin data arrives in the evening.') : null));
   else root.append(h('p', { class: 'note', style: 'margin:0 4px' }, !canSync() ? 'Your day by day plan shows in the home screen app, not in this version.' : sync.key ? 'No plan for this week yet.' : 'Turn on "Send to Claude automatically" in History to see your day by day plan.'));
 
   const data = lsGet(LS_H, null), tg = (data && data.targets) || {};
@@ -1045,6 +1121,7 @@ function render() {
   else if (state.tab === 'history') app.append(viewHistory());
   else if (state.tab === 'progress') app.append(viewProgress());
   else if (state.tab === 'run') app.append(viewRun());
+  else if (state.tab === 'ride') app.append(viewRide());
   else if (state.tab === 'health') app.append(viewHealth());
   else if (HYROX[state.tab]) app.append(viewHyrox(state.tab));
   else app.append(viewSession(PLAN[state.tab] ? state.tab : 'A'));

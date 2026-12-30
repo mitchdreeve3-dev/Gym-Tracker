@@ -16,6 +16,10 @@ The app opens on Home, unless a workout is in progress: then it opens on that wo
 
 The Running tab only shows runs, it does not record them. Claude reads them from Garmin and saves them to `runs.json` in `gym-logs`, and the app reads that file with the same access key. Easy means an average heart rate of 145 or under. Runs named as intervals, threshold, repeats, walk run or time trial are left out of the pace charts.
 
+## Cycling
+
+The Cycling tab only shows rides, it does not record them. Zwift sends rides to Garmin, Claude saves them to `rides.json` in `gym-logs`, and the app reads that file with the same access key. Easy means an indoor ride with an average heart rate of 140 or under. Rides named as intervals, or whose normalised power is at least 11% above the average, count as intervals. Watts are only compared between indoor rides. The fitness test is 75% of the best minute in a ramp test. A day in `plan.json` can be `ride`, with an optional `min` for its length.
+
 ## Health
 
 The Health tab only shows data, it does not record any. Claude reads it from Garmin and saves it to `health.json` in `gym-logs`: daily readings, a written review and weekly, monthly and yearly targets. The app reads that file with the same access key and works out progress towards each target. Personal data belongs in that private file, never in this repository.
