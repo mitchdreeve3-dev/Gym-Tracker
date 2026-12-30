@@ -4,6 +4,10 @@ A home screen workout tracker for Upper A, B and C, plus Hyrox A and B. Log weig
 
 Open the Pages link on your iPhone in Safari, then tap Share and Add to Home Screen. Your sessions are stored on the device. Use the Backup buttons in the History tab to copy or restore them.
 
+## Rest timer
+
+With "Rest timer on lock screen, with sound" ticked, each rest plays a silent track that ends in three beeps, because iPhones freeze a web app's own timers once the screen locks. The lock screen shows the time left as if it were a song. Other apps' music stops while it plays, so the setting can be turned off on any session tab.
+
 ## Automatic sending
 
 History has a "Send to Claude automatically" card. Once turned on, every workout is saved to `workouts.json` in the private `gym-logs` repository. It needs a fine-grained GitHub access key limited to that repository with Contents set to Read and write. The key is stored only on the phone. Workouts done offline are sent the next time the app is opened with a connection.

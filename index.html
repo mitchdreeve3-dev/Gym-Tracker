@@ -65,6 +65,8 @@ input.bwtag{display:none}
 #timer span:first-child{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ttime{font-variant-numeric:tabular-nums;font-size:20px}
 #timer button{border:0;border-radius:8px;padding:6px 10px;font:600 13px system-ui;cursor:pointer}
+.lock{display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-size:15px;cursor:pointer}
+.lock input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--acc)}
 #toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:14px;z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
 details summary{cursor:pointer;list-style:none}
@@ -526,6 +528,7 @@ function startTimer(sec, label) {
   $('#tlab').textContent = 'Rest: ' + label;
   const end = Date.now() + sec * 1000;
   tim.textContent = mmss(sec);
+  startLockTimer(sec, label, end);
   tmr = setInterval(() => {
     const left = Math.ceil((end - Date.now()) / 1000);
     if (left > 0) { tim.textContent = mmss(left); return; }
@@ -534,7 +537,72 @@ function startTimer(sec, label) {
     hideT = setTimeout(() => { bar.hidden = true; }, 8000);
   }, 250);
 }
-function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidden = true; }
+function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidden = true; stopLockTimer(); }
+
+// iPhones freeze a web app's own timers once the screen locks, but let sound it is already playing carry on.
+// So each rest plays one track: silence for the length of the rest, then three beeps. The lock screen shows it
+// as the track playing, with the time left. The catch: iPhones stop other apps' music while it plays.
+const LS_LOCK = 'ubt.locktimer.v1';
+const canLock = () => !self.claude;
+const lockOn = () => canLock() && lsGet(LS_LOCK, true);
+let lockAudio = null, lockUrl = '', lockEnd = 0, lockSec = 0;
+
+function restTrack(sec) {
+  const rate = 8000, beeps = [0, 0.4, 0.8], len = 0.25, n = Math.round((sec + 1.3) * rate);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const txt = (at, t) => { for (let i = 0; i < t.length; i++) v.setUint8(at + i, t.charCodeAt(i)); };
+  txt(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); txt(36, 'data'); v.setUint32(40, n * 2, true);
+  beeps.forEach(at => {
+    const from = Math.round((sec + at) * rate), count = len * rate;
+    for (let i = 0; i < count; i++) {
+      const fade = Math.min(1, i / 80, (count - i) / 80);
+      v.setInt16(44 + (from + i) * 2, Math.sin(2 * Math.PI * 1000 * i / rate) * fade * 26000, true);
+    }
+  });
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function lockPosition() {
+  try { navigator.mediaSession.setPositionState({ duration: lockSec, playbackRate: 1, position: Math.min(lockSec, Math.max(0, lockSec - (lockEnd - Date.now()) / 1000)) }); } catch (e) {}
+}
+// After a pause or a phone call, jump to where the rest has really got to.
+function resumeLockTimer() {
+  if (!lockUrl || !lockAudio.paused) return;
+  const left = (lockEnd - Date.now()) / 1000;
+  if (left <= 0) { stopLockTimer(); return; }
+  lockAudio.currentTime = lockSec - left; lockPosition();
+  lockAudio.play().catch(() => {});
+}
+function startLockTimer(sec, label, end) {
+  stopLockTimer();
+  if (!lockOn()) return;
+  try {
+    if (!lockAudio) { lockAudio = new Audio(); lockAudio.addEventListener('ended', stopLockTimer); }
+    lockSec = sec; lockEnd = end;
+    const url = lockUrl = URL.createObjectURL(restTrack(sec));
+    lockAudio.src = url;
+    lockAudio.play().then(() => { if (lockUrl === url) lockPosition(); })
+      .catch(() => { if (lockUrl === url) { stopLockTimer(); toast('Lock screen timer could not start'); } });
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Rest: ' + label, artist: 'Gym tracker', artwork: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+      navigator.mediaSession.setActionHandler('play', resumeLockTimer);
+      navigator.mediaSession.setActionHandler('pause', () => lockAudio.pause());
+    }
+  } catch (e) { stopLockTimer(); }
+}
+function stopLockTimer() {
+  if (!lockUrl) return;
+  const url = lockUrl; lockUrl = '';
+  lockAudio.pause(); lockAudio.removeAttribute('src'); lockAudio.load(); URL.revokeObjectURL(url);
+  try { navigator.mediaSession.metadata = null; navigator.mediaSession.setPositionState(); } catch (e) {}
+}
+function lockSwitch() {
+  if (!canLock()) return null;
+  return h('label', { class: 'lock' },
+    h('input', { type: 'checkbox', checked: lockOn() ? '' : null, onchange: ev => { lsSet(LS_LOCK, ev.target.checked); if (!ev.target.checked) stopLockTimer(); } }),
+    h('span', {}, 'Rest timer on lock screen, with sound', h('br', {}), h('span', { class: 'note' }, 'Stops your music while you rest. Turn off to keep it playing.')));
+}
 
 // ---------- Views ----------
 function renderTabs() {
@@ -553,7 +621,7 @@ function viewSession(key) {
     h('h1', {}, plan.name),
     h('p', { class: 'sub' }, `Week ${wk} · about ${plan.mins} min · rest 2 min between sets (1 min on the warm-up sets)`),
     h('div', { class: 'card' }, h('label', { class: 'sub', for: 'sdate' }, 'Date'),
-      h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } }))
+      h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } }), lockSwitch())
   );
   let lastSs = null;
   plan.ex.forEach(e => {
@@ -597,7 +665,7 @@ function viewHyrox(key) {
     h('h1', {}, plan.name),
     h('p', { class: 'sub' }, `Week ${weekNumber(sessions, state.date)} · about ${plan.mins} min · tap Round done to fill any blanks with your aim and start the rest`),
     h('div', { class: 'card' }, h('label', { class: 'sub', for: 'sdate' }, 'Date'),
-      h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } })),
+      h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } }), lockSwitch()),
     h('div', { class: 'card' }, plan.warm));
   plan.blocks.forEach((b, bi) => {
     const lastBlock = bi === plan.blocks.length - 1;
@@ -972,7 +1040,7 @@ function start(hot) {
   initRemote();
   syncNow();
   addEventListener('online', syncNow);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncNow(); resumeLockTimer(); } });
 }
 const hotApi = self.claude && self.claude.hot;
 if (hotApi && hotApi.ready) hotApi.ready(d => start(d || {})); else start((hotApi && hotApi.data) || {});
