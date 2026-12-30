@@ -514,9 +514,13 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 let persistT = null;
 function persist() {
   clearTimeout(persistT);
+  if (touched(state.drafts[state.tab])) state.live = { plan: state.tab, at: Date.now() };
   persistT = setTimeout(saveDraft, 250);
 }
-function saveDraft() { clearTimeout(persistT); lsSet(LS_D, { tab: state.tab, drafts: state.drafts, date: state.date }); }
+function saveDraft() { clearTimeout(persistT); lsSet(LS_D, { tab: state.tab, drafts: state.drafts, date: state.date, live: state.live }); }
+// The workout in progress: something is filled in and it was last touched under two hours ago.
+const AWAY = 72e5;
+function livePlan() { const l = state.live; return l && touched(state.drafts[l.plan]) && Date.now() - l.at < AWAY ? l.plan : null; }
 function touched(d) { return !!d && Object.values(d.ex).some(arr => arr.some(s => s.r !== '' || s.d)); }
 
 function ensureDraft(key) {
@@ -1050,12 +1054,14 @@ function start(hot) {
   sessions = sortSessions(lsGet(LS_S, []));
   const saved = hot && hot.drafts ? hot : lsGet(LS_D, {});
   if (saved.drafts) state.drafts = saved.drafts;
-  // Every fresh open lands on Home. Only a live update of the page itself keeps the tab.
+  // A fresh open lands on Home, or on the workout in progress. Only a live update of the page itself keeps any other tab.
+  state.live = saved.live || null;
   if (saved === hot && saved.tab) state.tab = saved.tab;
+  else state.tab = livePlan() || 'home';
   // An unfinished workout keeps its date. Otherwise a new workout is dated today.
   if (saved.date && Object.values(state.drafts).some(touched)) state.date = saved.date;
   $('#tskip').addEventListener('click', stopTimer);
-  try { if (self.claude && self.claude.hot) self.claude.hot.snapshot(() => ({ tab: state.tab, drafts: state.drafts, date: state.date })); } catch (e) {}
+  try { if (self.claude && self.claude.hot) self.claude.hot.snapshot(() => ({ tab: state.tab, drafts: state.drafts, date: state.date, live: state.live })); } catch (e) {}
   render();
   initRemote();
   syncNow();
@@ -1064,7 +1070,7 @@ function start(hot) {
   let leftAt = null, leftDay = todayISO();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') { saveDraft(); leftAt = Date.now(); leftDay = todayISO(); return; }
-    if (leftAt && (todayISO() !== leftDay || Date.now() - leftAt > 72e5)) {
+    if (leftAt && (todayISO() !== leftDay || Date.now() - leftAt > AWAY) && !livePlan()) {
       if (!Object.values(state.drafts).some(touched)) state.date = todayISO();
       openTab('home');
     }
