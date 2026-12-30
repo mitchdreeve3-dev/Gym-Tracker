@@ -925,7 +925,7 @@ function viewHome() {
 
   const now = days.find(d => d.date === today);
   if (now) {
-    const f = wk.food, kcal = f && (now.plan ? f.training : f.rest), begun = touched(state.drafts[now.plan]);
+    const f = wk.food, kcal = f && (isHy(now) && f.hyrox || (now.plan ? f.training : f.rest)), begun = touched(state.drafts[now.plan]);
     root.append(h('div', { class: 'card today' }, h('div', { class: 'sub', style: 'margin:0' }, 'Today'), h('h2', {}, title(now) + (now.done ? ' ✓' : '')),
       now.done ? h('p', { class: 'note', style: 'margin:0' }, 'Done. Nice work.') : now.note ? h('p', { class: 'note', style: 'margin:0' }, now.note) : null,
       kcal ? h('p', { class: 'note', style: 'margin:4px 0 0' }, h('b', {}, 'Food: '), `${kcal.toLocaleString('en-GB')} kcal` + (f.protein ? `, ${f.protein} g protein` : '')) : null,
