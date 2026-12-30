@@ -111,6 +111,16 @@ th{color:var(--mut);font-weight:600;font-size:12px;border-top:0}
 .goal .hl b{font-size:15px}
 .goal .note{margin:2px 0 0}
 .chart .aimline{stroke:var(--mut);stroke-width:1;stroke-dasharray:4 4}
+.day{display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:center;width:100%;min-height:44px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:15px/1.35 system-ui;text-align:left}
+button.day{cursor:pointer}
+.day:first-child,.goal:first-child{border-top:0}
+.day>span:first-child{color:var(--mut);font-size:13px}
+.day.now>span:first-child{color:var(--acc);font-weight:700}
+.day.off{color:var(--mut)}
+.tiles.three{grid-template-columns:1fr 1fr 1fr}
+.today{border-color:var(--acc)}
+.today h2{font-size:20px;margin:2px 0 4px}
+.today .btn{margin-top:10px}
 .pill{display:inline-block;background:var(--soft);color:var(--acc);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600}
 </style>
 <nav><div class="row" id="tabs"></div></nav>
@@ -332,11 +342,11 @@ function logText(s) {
   return lines.join('\n');
 }
 // ---------- Storage ----------
-const LS_R = 'ubt.runs.v1', LS_H = 'ubt.health.v1';
+const LS_R = 'ubt.runs.v1', LS_H = 'ubt.health.v1', LS_P = 'ubt.plan.v1';
 const LS_S = 'ubt.sessions.v1', LS_D = 'ubt.draft.v1';
 let sessions = [];
 let remote = null;
-const state = { tab: 'A', drafts: {}, date: todayISO() };
+const state = { tab: 'home', drafts: {}, date: todayISO() };
 
 function todayISO() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
 function lsGet(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
@@ -428,7 +438,7 @@ async function syncOnce() {
   if (put.status !== 200 && put.status !== 201) throw syncError(put.status === 403 || put.status === 404 ? 'This key can read gym-logs but not save to it. Set Contents to Read and write.' : 'GitHub did not save the log (' + put.status + ').');
 }
 
-// Claude writes runs.json and health.json from Garmin. The app only ever reads them, and a problem here never affects the workout log.
+// Claude writes runs.json and health.json from Garmin, and plan.json with each week's sessions. The app only ever reads them, and a problem here never affects the workout log.
 async function loadData(file, key, list, tab) {
   try {
     const r = await gh('/contents/' + file);
@@ -436,7 +446,7 @@ async function loadData(file, key, list, tab) {
     const d = JSON.parse(b64dec(r.body.content));
     if (!sync.key || !Array.isArray(d[list]) || JSON.stringify(d) === JSON.stringify(lsGet(key, null))) return;
     lsSet(key, d);
-    if (state.tab === tab) render();
+    if (state.tab === tab || state.tab === 'home') render();
   } catch (e) { /* keep the last copy */ }
 }
 
@@ -450,7 +460,7 @@ async function syncNow() {
     catch (e) { sync.err = e.shown ? e.message : 'No connection. Your workouts are safe here and will send next time you open the app online.'; }
     if (!sync.again) break;
   }
-  if (!sync.err) await Promise.all([loadData('runs.json', LS_R, 'runs', 'run'), loadData('health.json', LS_H, 'days', 'health')]);
+  if (!sync.err) await Promise.all([loadData('runs.json', LS_R, 'runs', 'run'), loadData('health.json', LS_H, 'days', 'health'), loadData('plan.json', LS_P, 'weeks', 'home')]);
   sync.busy = false; showSync();
 }
 
@@ -468,7 +478,7 @@ function syncCard() {
   if (sync.key) {
     card.append(h('p', { class: 'note', id: 'syncmsg', role: 'status' }, syncText()),
       h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => syncNow() }, 'Send now'),
-        h('button', { type: 'button', class: 'btn ghost', onclick: () => { sync.key = ''; sync.err = ''; try { localStorage.removeItem(LS_K); localStorage.removeItem(LS_OK); localStorage.removeItem(LS_H); } catch (e) {} render(); toast('Turned off on this phone'); } }, 'Turn off')));
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => { sync.key = ''; sync.err = ''; try { localStorage.removeItem(LS_K); localStorage.removeItem(LS_OK); localStorage.removeItem(LS_H); localStorage.removeItem(LS_P); } catch (e) {} render(); toast('Turned off on this phone'); } }, 'Turn off')));
     return card;
   }
   const inp = h('input', { type: 'password', autocomplete: 'off', autocapitalize: 'off', placeholder: 'Paste your access key', 'aria-label': 'GitHub access key' });
@@ -504,8 +514,9 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 let persistT = null;
 function persist() {
   clearTimeout(persistT);
-  persistT = setTimeout(() => lsSet(LS_D, { tab: state.tab, drafts: state.drafts, date: state.date }), 250);
+  persistT = setTimeout(saveDraft, 250);
 }
+function saveDraft() { clearTimeout(persistT); lsSet(LS_D, { tab: state.tab, drafts: state.drafts, date: state.date }); }
 function touched(d) { return !!d && Object.values(d.ex).some(arr => arr.some(s => s.r !== '' || s.d)); }
 
 function ensureDraft(key) {
@@ -537,10 +548,11 @@ function startTimer(sec, label) {
 function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidden = true; }
 
 // ---------- Views ----------
+function openTab(k) { state.tab = k; persist(); render(); window.scrollTo(0, 0); }
 function renderTabs() {
-  const tabs = [['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
+  const tabs = [['home', 'Home'], ['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
   const box = $('#tabs'); box.replaceChildren();
-  tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => { state.tab = k; persist(); render(); window.scrollTo(0, 0); } }, label)));
+  tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => openTab(k) }, label)));
   const on = box.querySelector('.on');
   if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
 }
@@ -866,9 +878,84 @@ function healthChart(pts, o) {
   return svg;
 }
 
+const arr = v => Array.isArray(v) ? v : [];
+const healthDays = data => arr(data && data.days).filter(d => d && /^\d{4}-\d\d-\d\d$/.test(d.date)).sort((a, b) => a.date.localeCompare(b.date));
+function goalRow(t, n, extra) {
+  return h('div', { class: 'goal' }, h('div', { class: 'hl' }, h('b', {}, t.name), n.state ? h('span', { class: 'st' + (n.ok ? ' good' : n.state === 'Over target' ? ' work' : '') }, (n.ok ? '✓ ' : '') + n.state) : null),
+    n.now ? h('p', { class: 'note' }, h('b', {}, 'Now: '), n.now) : null, extra ? h('p', { class: 'note' }, extra) : null);
+}
+
+// ---------- Home ----------
+// The week's sessions and food targets come from plan.json in gym-logs, the health goals from health.json. Ticks are worked out here.
+// A day's plan is a session key (A, B, C, HA, HB), 'run', or missing for a rest day.
+function weekPlan(today) {
+  const start = isoOf(mondayOf(today)), end = daysBack(start, -6), data = lsGet(LS_P, null);
+  const week = arr(data && data.weeks).find(w => w && w.start === start);
+  const inWeek = x => x.date >= start && x.date <= end;
+  const left = { run: cleanRuns((lsGet(LS_R, null) || {}).runs).filter(inWeek).length };
+  sessions.filter(inWeek).forEach(s => { left[s.plan] = (left[s.plan] || 0) + 1; });
+  const did = { ...left };
+  const days = arr(week && week.days).filter(d => d && /^\d{4}-\d\d-\d\d$/.test(d.date)).sort((a, b) => a.date.localeCompare(b.date))
+    .map(d => { const done = !!d.plan && left[d.plan] > 0; if (done) left[d.plan]--; return { ...d, done }; });
+  return { start, end, days, did, food: data && data.food };
+}
+function viewHome() {
+  const today = todayISO(), wk = weekPlan(today), days = wk.days;
+  const isRun = d => d.plan === 'run', isHy = d => !!HYROX[d.plan], isUp = d => !!PLAN[d.plan];
+  const title = d => isRun(d) ? 'Easy run' + (d.km ? ' ' + fmt(d.km) + ' km' : '') : d.plan ? planName(d.plan) : 'Rest day';
+  const root = h('div', {}, h('h1', {}, 'Your week'), h('p', { class: 'sub' }, `${dateLabel(wk.start)} to ${dateLabel(wk.end)}`));
+
+  Object.keys(state.drafts).filter(k => (PLAN[k] || HYROX[k]) && touched(state.drafts[k])).forEach(k => {
+    const sets = Object.values(state.drafts[k].ex).flat();
+    let armed = false;
+    root.append(h('div', { class: 'card today' }, h('div', { class: 'sub', style: 'margin:0' }, 'Not finished'), h('h2', {}, planName(k)),
+      h('p', { class: 'note', style: 'margin:0' }, `${sets.filter(s => s.r !== '' || s.d).length} of ${sets.length} filled in, dated ${dateLabel(state.date)}. Everything you typed is saved.`),
+      h('button', { type: 'button', class: 'btn', onclick: () => openTab(k) }, 'Carry on'),
+      h('button', { type: 'button', class: 'btn ghost warn', onclick: ev => {
+        if (!armed) { const b = ev.target; armed = true; b.textContent = 'Tap again to clear it'; setTimeout(() => { armed = false; b.textContent = 'Clear it'; }, 3000); return; }
+        delete state.drafts[k];
+        if (!Object.values(state.drafts).some(touched)) state.date = today;
+        persist(); render();
+      } }, 'Clear it')));
+  });
+
+  const now = days.find(d => d.date === today);
+  if (now) {
+    const f = wk.food, kcal = f && (now.plan ? f.training : f.rest), begun = touched(state.drafts[now.plan]);
+    root.append(h('div', { class: 'card today' }, h('div', { class: 'sub', style: 'margin:0' }, 'Today'), h('h2', {}, title(now) + (now.done ? ' ✓' : '')),
+      now.done ? h('p', { class: 'note', style: 'margin:0' }, 'Done. Nice work.') : now.note ? h('p', { class: 'note', style: 'margin:0' }, now.note) : null,
+      kcal ? h('p', { class: 'note', style: 'margin:4px 0 0' }, h('b', {}, 'Food: '), `${kcal.toLocaleString('en-GB')} kcal` + (f.protein ? `, ${f.protein} g protein` : '')) : null,
+      now.plan && !now.done && !begun ? h('button', { type: 'button', class: 'btn', onclick: () => openTab(now.plan) }, isRun(now) ? 'See your running' : 'Start ' + planName(now.plan)) : null));
+  }
+
+  // With no plan loaded, fall back to the usual three uppers and one Hyrox.
+  const sum = ks => ks.reduce((t, k) => t + (wk.did[k] || 0), 0);
+  const tile = (label, n, of) => of ? h('div', { class: 'card' }, h('span', { class: 'sub' }, label), h('b', { class: n >= of ? 'pos' : '' }, `${n} of ${of}`)) : null;
+  root.append(h('h2', { style: 'font-size:16px;margin:18px 4px 0' }, 'Training goals'),
+    h('div', { class: 'tiles' + (days.some(isRun) ? ' three' : '') },
+      tile('Upper body', sum(Object.keys(PLAN)), days.length ? days.filter(isUp).length : 3),
+      tile('Hyrox', sum(Object.keys(HYROX)), days.length ? days.filter(isHy).length : 1),
+      tile('Runs', wk.did.run, days.filter(isRun).length)));
+  if (days.length) root.append(h('div', { class: 'card' }, days.map(d => {
+    const name = parseDate(d.date).toLocaleDateString('en-GB', { weekday: 'short' });
+    const st = d.done ? h('span', { class: 'st good' }, '✓ Done') : h('span', { class: 'st' }, d.date === today ? 'Today' : d.plan && d.date < today ? 'Not logged' : '');
+    const cls = 'day' + (d.date === today ? ' now' : '') + (d.plan ? '' : ' off');
+    return d.plan ? h('button', { type: 'button', class: cls, onclick: () => openTab(d.plan) }, h('span', {}, name), h('span', {}, title(d)), st)
+      : h('div', { class: cls }, h('span', {}, name), h('span', {}, title(d)), st);
+  }), days.some(isRun) ? h('p', { class: 'note', style: 'margin:8px 0 0' }, 'Runs tick off once your Garmin data arrives in the evening.') : null));
+  else root.append(h('p', { class: 'note', style: 'margin:0 4px' }, !canSync() ? 'Your day by day plan shows in the home screen app, not in this version.' : sync.key ? 'No plan for this week yet.' : 'Turn on "Send to Claude automatically" in History to see your day by day plan.'));
+
+  const data = lsGet(LS_H, null), tg = (data && data.targets) || {};
+  const goals = arr(tg.week).filter(t => t && !(t.training && days.length));
+  root.append(h('h2', { style: 'font-size:16px;margin:18px 4px 0' }, 'Health goals'));
+  root.append(goals.length ? h('div', { class: 'card' }, goals.map(t => goalRow(t, healthNow(t, 'week', data, healthDays(data), today))),
+    h('button', { type: 'button', class: 'btn ghost', style: 'margin-top:10px', onclick: () => openTab('health') }, 'See all your health goals'))
+    : h('p', { class: 'note', style: 'margin:4px 4px 0' }, !canSync() ? 'Your health goals show in the home screen app, not in this version.' : sync.key ? 'No health goals here yet. They load when you open the app online.' : 'Turn on "Send to Claude automatically" in History to see your health goals.'));
+  return root;
+}
+
 function viewHealth() {
-  const data = lsGet(LS_H, null), today = todayISO(), arr = v => Array.isArray(v) ? v : [];
-  const days = arr(data && data.days).filter(d => d && /^\d{4}-\d\d-\d\d$/.test(d.date)).sort((a, b) => a.date.localeCompare(b.date));
+  const data = lsGet(LS_H, null), today = todayISO(), days = healthDays(data);
   const root = h('div', {}, h('h1', {}, 'Health'));
   if (!days.length) {
     root.append(h('div', { class: 'empty' }, !canSync() ? 'Your health review shows in the home screen app, not in this version.'
@@ -890,9 +977,7 @@ function viewHealth() {
     const list = arr(tg[scope]);
     if (!list.length) return;
     root.append(h('div', { class: 'card' }, h('h2', {}, title), h('p', { class: 'note' }, sub), list.map(t => {
-      const n = healthNow(t, scope, { ...data, targets: tg }, days, today);
-      return h('div', { class: 'goal' }, h('div', { class: 'hl' }, h('b', {}, t.name), n.state ? h('span', { class: 'st' + (n.ok ? ' good' : n.state === 'Over target' ? ' work' : '') }, (n.ok ? '✓ ' : '') + n.state) : null),
-        n.now ? h('p', { class: 'note' }, h('b', {}, 'Now: '), n.now) : null, t.was ? h('p', { class: 'note' }, t.was) : null);
+      return goalRow(t, healthNow(t, scope, { ...data, targets: tg }, days, today), t.was);
     })));
   };
   goals('This week', 'Monday to Sunday.', 'week');
@@ -952,7 +1037,8 @@ function viewProgress() {
 function render() {
   renderTabs();
   const app = $('#app'); app.replaceChildren();
-  if (state.tab === 'history') app.append(viewHistory());
+  if (state.tab === 'home') app.append(viewHome());
+  else if (state.tab === 'history') app.append(viewHistory());
   else if (state.tab === 'progress') app.append(viewProgress());
   else if (state.tab === 'run') app.append(viewRun());
   else if (state.tab === 'health') app.append(viewHealth());
@@ -964,15 +1050,27 @@ function start(hot) {
   sessions = sortSessions(lsGet(LS_S, []));
   const saved = hot && hot.drafts ? hot : lsGet(LS_D, {});
   if (saved.drafts) state.drafts = saved.drafts;
-  if (saved.tab) state.tab = saved.tab;
-  if (saved.date) state.date = saved.date;
+  // Every fresh open lands on Home. Only a live update of the page itself keeps the tab.
+  if (saved === hot && saved.tab) state.tab = saved.tab;
+  // An unfinished workout keeps its date. Otherwise a new workout is dated today.
+  if (saved.date && Object.values(state.drafts).some(touched)) state.date = saved.date;
   $('#tskip').addEventListener('click', stopTimer);
   try { if (self.claude && self.claude.hot) self.claude.hot.snapshot(() => ({ tab: state.tab, drafts: state.drafts, date: state.date })); } catch (e) {}
   render();
   initRemote();
   syncNow();
   addEventListener('online', syncNow);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+  // iPhones often bring the app back without reloading it, so a new day or two hours away counts as a fresh open.
+  let leftAt = null, leftDay = todayISO();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') { saveDraft(); leftAt = Date.now(); leftDay = todayISO(); return; }
+    if (leftAt && (todayISO() !== leftDay || Date.now() - leftAt > 72e5)) {
+      if (!Object.values(state.drafts).some(touched)) state.date = todayISO();
+      openTab('home');
+    }
+    syncNow();
+  });
+  addEventListener('pagehide', saveDraft);
 }
 const hotApi = self.claude && self.claude.hot;
 if (hotApi && hotApi.ready) hotApi.ready(d => start(d || {})); else start((hotApi && hotApi.data) || {});
