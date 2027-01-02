@@ -172,15 +172,15 @@ const PLAN = {
     { id: 'squat', name: 'Back squat', sets: 4, lo: 6, hi: 10, w: null, kind: 'machine' },
     { id: 'leg-ext', name: 'Leg extension machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
     { id: 'leg-curl', name: 'Leg curl machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
-    { id: 'leg-raise', name: 'Hanging leg raise', sets: 2, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs' },
-    { id: 'plank', name: 'Plank (seconds)', sets: 2, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs' }
+    { id: 'leg-raise', name: 'Hanging leg raise', sets: 2, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs', rest: 90 },
+    { id: 'plank', name: 'Plank (seconds)', sets: 2, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs', rest: 90 }
   ]}
 };
 // Left out of the sessions to keep them to 45 minutes. Kept here so sets already logged still show.
 const PAUSED = [
-  { id: 'crunch', name: 'Kneeling cable crunch', sets: 2, lo: 12, hi: 15, w: null, kind: 'stack', ss: 'Abs' },
+  { id: 'crunch', name: 'Kneeling cable crunch', sets: 2, lo: 12, hi: 15, w: null, kind: 'stack', ss: 'Abs', rest: 90 },
   { id: 'rear-cable', name: 'Rear delt cable fly', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack' },
-  { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs' }
+  { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs', rest: 90 }
 ];
 // Swaps for a busy gym. They work the same muscle, last for that one session and are logged under their own name, so each keeps its own targets.
 const swapEx = (id, name, kind, lo, hi, eq) => ({ id, name, sets: 3, lo, hi, w: null, kind, eq, alt: true });
@@ -729,7 +729,7 @@ function viewSession(key) {
   const root = h('div', {});
   root.append(
     h('h1', {}, plan.name),
-    h('p', { class: 'sub' }, `Week ${wk} · about ${plan.mins} min · rest 2 min between sets (1 min on the warm-up sets)`),
+    h('p', { class: 'sub' }, `Week ${wk} · about ${plan.mins} min · rest 2 min between sets (1 min on the warm-up sets${plan.ex.some(e => e.ss === 'Abs') ? ', 90 sec on abs' : ''})`),
     h('div', { class: 'card' }, h('label', { class: 'sub', for: 'sdate' }, 'Date'),
       h('input', { id: 'sdate', type: 'date', value: state.date, onchange: ev => { if (ev.target.value) { state.date = ev.target.value; persist(); render(); } } }))
   );
