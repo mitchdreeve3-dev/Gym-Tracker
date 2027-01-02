@@ -160,27 +160,33 @@ const PLAN = {
     { id: 'dual-lat', name: 'Dual cable lateral raise', sets: 3, lo: 12, hi: 20, w: 5.7, kind: 'stack', ss: 'Superset B (small cable machine)' },
     { id: 'katana', name: 'Katana tricep extension', sets: 3, lo: 12, hi: 20, w: 7.9, kind: 'stack', ss: 'Superset B (small cable machine)' },
     { id: 'curl', name: 'Biceps curl', sets: 2, lo: 12, hi: 20, w: 14, kind: 'db' }
+  ]},
+  L: { name: 'Legs', mins: 45, ex: [
+    { id: 'squat', name: 'Back squat', sets: 4, lo: 6, hi: 10, w: null, kind: 'machine' },
+    { id: 'leg-ext', name: 'Leg extension machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
+    { id: 'leg-curl', name: 'Leg curl machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
+    { id: 'leg-raise', name: 'Hanging leg raise', sets: 2, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs' },
+    { id: 'plank', name: 'Plank (seconds)', sets: 2, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs' }
   ]}
 };
 // Left out of the sessions to keep them to 45 minutes. Kept here so sets already logged still show.
 const PAUSED = [
   { id: 'crunch', name: 'Kneeling cable crunch', sets: 2, lo: 12, hi: 15, w: null, kind: 'stack', ss: 'Abs' },
-  { id: 'leg-raise', name: 'Hanging leg raise', sets: 3, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs' },
   { id: 'rear-cable', name: 'Rear delt cable fly', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack' },
-  { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs' },
-  { id: 'plank', name: 'Plank (seconds)', sets: 3, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs' }
+  { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs' }
 ];
 // Starting targets from the plan Claude set (used only the first time an exercise is logged)
 const FIRST = { 'ext-rot': [16, 16], 'incline-press': [13, 12, 12, 11], 'chest-row': [11, 10, 10, 10], 'cable-fly': [17, 16, 15], 'face-pull': [20, 18, 16],
   'lat-raise': [20, 19, 18], 'tri-ext': [20, 18, 16], 'shoulder-press': [14, 13, 12], 'lat-pulldown': [12, 11], 'cable-row': [11, 11, 10],
   'hammer': [16, 15, 14], 'upright-press': [14, 13, 12], 'wide-row': [12, 11, 10], 'low-high-fly': [20, 19, 18], 'single-pull': [11, 11, 10],
-  'dual-lat': [20, 18, 18], 'curl': [15, 13], 'rear-cable': [13, 12] };
+  'dual-lat': [20, 18, 18], 'curl': [15, 13], 'rear-cable': [13, 12],
+  'squat': [8, 8, 8, 8], 'leg-ext': [12, 12, 12], 'leg-curl': [12, 12, 12], 'leg-raise': [10, 10], 'plank': [45, 45] };
 const ALL = {};
 Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (!ALL[e.id]) ALL[e.id] = e; }));
 PAUSED.forEach(e => { ALL[e.id] = e; });
 const filled = s => s.r !== '' || s.d;
-// A session's exercises, plus any paused one already filled in on this draft.
-const planEx = (key, d) => PLAN[key].ex.concat(PAUSED.filter(e => (d.ex[e.id] || []).some(filled)));
+// A session's exercises, plus any it no longer has that are already filled in on this draft.
+const planEx = (key, d) => PLAN[key].ex.concat(Object.values(ALL).filter(e => !PLAN[key].ex.some(x => x.id === e.id) && (d.ex[e.id] || []).some(filled)));
 // A saved session's exercises in plan order, then any the plan no longer has.
 const loggedIds = s => [...new Set((PLAN[s.plan] ? PLAN[s.plan].ex.map(e => e.id) : []).concat(Object.keys(s.entries)))].filter(id => s.entries[id] && s.entries[id].length);
 
@@ -193,16 +199,10 @@ const HK = {
   carry: { f: 'kgPerHand', unit: 'kg each hand', step: '0.5' },
   sled: { f: 'plateKg', unit: 'kg plates', step: '0.5' },
   reps: { f: 'reps', unit: 'reps', step: '1' },
-  dist: { f: 'metres', unit: 'm', step: '1' },
-  hold: { f: 'seconds', unit: 'seconds', step: '1' }
+  dist: { f: 'metres', unit: 'm', step: '1' }
 };
-// Abs go on the Hyrox days, so the upper body sessions stay at 45 minutes.
-const ABS = { name: 'Abs', rounds: 2, rest: 120, setup: 60, ex: [
-  { id: 'hy-leg-raise', name: 'Hanging leg raise', kind: 'reps', first: [10, 10] },
-  { id: 'hy-plank', name: 'Plank', kind: 'hold', first: [45, 45] }
-] };
 const HYROX = {
-  HA: { name: 'Hyrox A', mins: 67, warm: 'Warm-up 10 min. If you feel flat, do 3 rounds instead of 4.', cool: 'Cool-down 5 min walk', blocks: [
+  HA: { name: 'Hyrox A', mins: 60, warm: 'Warm-up 10 min. If you feel flat, do 3 rounds instead of 4.', cool: 'Cool-down 5 min walk', blocks: [
     { name: 'Main block', rounds: 4, rest: 90, ex: [
       { id: 'run-800', name: 'Run 800 m', kind: 'run', first: [11.1, 11.1, 11.1, 11.1] },
       { id: 'ski-500', name: 'SkiErg 500 m', kind: 'erg', at: [1], first: [113] },
@@ -213,10 +213,9 @@ const HYROX = {
     { name: 'Finisher', rounds: 2, rest: 60, ex: [
       { id: 'carry-40', name: 'Farmers carry 40 m', kind: 'carry', first: [24, 24] },
       { id: 'burpee-jumps', name: 'Burpee broad jumps', kind: 'dist', first: [20, 20] }
-    ] },
-    ABS
+    ] }
   ] },
-  HB: { name: 'Hyrox B', mins: 62, warm: 'Warm-up 8 min, treadmill at 1% incline', cool: 'Cool-down 4 min walk', blocks: [
+  HB: { name: 'Hyrox B', mins: 55, warm: 'Warm-up 8 min, treadmill at 1% incline', cool: 'Cool-down 4 min walk', blocks: [
     { name: 'Block 1', rounds: 3, rest: 90, ex: [
       { id: 'run-500', name: 'Run 500 m', kind: 'run', first: [11.3, 11.3, 11.3] },
       { id: 'ski-500', name: 'SkiErg 500 m', kind: 'erg', first: [112, 112, 112] },
@@ -226,8 +225,7 @@ const HYROX = {
       { id: 'carry-50', name: 'Farmers carry 50 m', kind: 'carry', first: [24, 24, 24] },
       { id: 'sled-30', name: 'Sled push and pull 30 m', kind: 'sled', first: [20, 20, 20] },
       { id: 'burpees', name: 'Burpees', kind: 'reps', first: [10, 10, 10] }
-    ] },
-    ABS
+    ] }
   ] }
 };
 const HALL = {};
@@ -323,7 +321,7 @@ function nextRuns(runs, today, sessions) {
   const f = fast[0], back = f && dayGap(f.date, today) > 28;
   const pace = f ? Math.round(runPace(f)) + (back ? 10 : -5) : null;
   const hard = runs.filter(r => runKind(r) === 'Faster' || runKind(r) === 'Intervals')[0];
-  const hyrox = sessions.find(s => HYROX[s.plan]);
+  const hyrox = sessions.find(s => HYROX[s.plan] || s.plan === 'L');
   const rested = (!hard || dayGap(hard.date, today) >= 7) && (!hyrox || dayGap(hyrox.date, today) >= 2);
   const recent = runs.length && dayGap(runs[0].date, today) <= 14;
   return { km, pace, back, last: f, pick: f && rested && recent ? 'fast' : 'easy' };
@@ -344,7 +342,7 @@ function nextRides(rides, tests, runs, today, sessions) {
   const min = easy.length ? Math.max(30, Math.min(60, Math.round(Math.max(...easy.map(r => r.sec)) / 300) * 5 + 5)) : month.length ? 40 : 30;
   const test = tests[0], back = !month.length, watts = test ? Math.round(test.watts * (back ? 0.8 : 0.9) / 5) * 5 : null;
   const hardRide = rides.find(r => /Faster|Intervals|Test/.test(rideKind(r))), hardRun = runs.find(r => /Faster|Intervals/.test(runKind(r)));
-  const rested = ago(hardRide) >= 7 && ago(hardRun) >= 2 && ago(sessions.find(s => HYROX[s.plan])) >= 2;
+  const rested = ago(hardRide) >= 7 && ago(hardRun) >= 2 && ago(sessions.find(s => HYROX[s.plan] || s.plan === 'L')) >= 2;
   return { min, back, test, watts, pick: watts && rested && ago(rides[0]) <= 14 ? 'fast' : 'easy' };
 }
 
@@ -465,7 +463,7 @@ async function syncOnce() {
   const same = cur.status === 200 && saved.length === sessions.length && JSON.stringify(sortSessions(saved.slice())) === JSON.stringify(sessions);
   if (same) return;
   const names = Object.fromEntries(Object.values(ALL).concat(Object.values(HALL)).map(e => [e.id, e.name]));
-  const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight. Plans A, B and C are upper body. HA and HB are Hyrox A and B, with one number per round: kmh is run speed, secPer500 is seconds per 500 m, kgPerHand is the carry weight in each hand, plateKg is plates only (the sled adds 40 kg).",\n"exercises":' + JSON.stringify(names)
+  const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight. Plans A, B and C are upper body and L is legs. HA and HB are Hyrox A and B, with one number per round: kmh is run speed, secPer500 is seconds per 500 m, kgPerHand is the carry weight in each hand, plateKg is plates only (the sled adds 40 kg).",\n"exercises":' + JSON.stringify(names)
     + ',\n"sessions":[\n' + sessions.map(s => JSON.stringify(s)).join(',\n') + '\n]}\n';
   const put = await gh('/contents/' + LOG_FILE, { method: 'PUT', body: JSON.stringify({ message: 'Update workouts', content: b64enc(text), sha: cur.body.sha }) });
   if (put.status === 409 || put.status === 422) { sync.again = true; throw syncError('The log changed while sending. It will try again.'); }
@@ -594,7 +592,7 @@ function stopTimer() { clearInterval(tmr); clearTimeout(hideT); $('#timer').hidd
 // ---------- Views ----------
 function openTab(k) { state.tab = k; persist(); render(); window.scrollTo(0, 0); }
 function renderTabs() {
-  const tabs = [['home', 'Home'], ['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['ride', 'Cycling'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
+  const tabs = [['home', 'Home'], ['A', 'Upper A'], ['B', 'Upper B'], ['C', 'Upper C'], ['L', 'Legs'], ['HA', 'Hyrox A'], ['HB', 'Hyrox B'], ['run', 'Running'], ['ride', 'Cycling'], ['health', 'Health'], ['progress', 'Progress'], ['history', 'History']];
   const box = $('#tabs'); box.replaceChildren();
   tabs.forEach(([k, label]) => box.append(h('button', { type: 'button', class: state.tab === k ? 'on' : '', onclick: () => openTab(k) }, label)));
   const on = box.querySelector('.on');
@@ -681,7 +679,7 @@ function viewHyrox(key) {
         cells.forEach(c => { c.s.d = on; if (on && c.s.r === '') { c.s.r = c.inp.value = hyShow(c.e.kind, c.aim); c.showHint(); } });
         paint();
         if (on && round < b.rounds) startTimer(b.rest, 'then round ' + (round + 1));
-        else if (on && !lastBlock) startTimer(plan.blocks[bi + 1].setup || 300, 'set up ' + plan.blocks[bi + 1].name);
+        else if (on && !lastBlock) startTimer(300, 'set up ' + plan.blocks[bi + 1].name);
         else stopTimer();
         persist();
       } });
@@ -940,7 +938,7 @@ const HEALTH = {
   stepDays: { v: (d, t) => count(vals(d, 'steps'), x => x >= (t.limit || 7000)), show: v => v + (v === 1 ? ' day' : ' days'), sum: true },
   active: { v: d => { const a = vals(d, 'active'); return a.length ? a.reduce((x, y) => x + y, 0) : null; }, show: v => v + ' min', sum: true },
   activeWeeks: { v: (d, t) => count(healthWeeks(d), w => vals(w.list, 'active').reduce((x, y) => x + y, 0) >= (t.limit || 150)), show: v => v + (v === 1 ? ' week' : ' weeks'), sum: true },
-  strength: { v: (d, t, from, to) => sessions.filter(s => PLAN[s.plan] && s.date >= from && s.date <= to).length, show: v => v + (v === 1 ? ' session' : ' sessions'), sum: true },
+  strength: { v: (d, t, from, to) => sessions.filter(s => PLAN[s.plan] && s.plan !== 'L' && s.date >= from && s.date <= to).length, show: v => v + (v === 1 ? ' session' : ' sessions'), sum: true },
   vo2: { v: (d, t, from, to, data) => { const l = (data.vo2 || []).filter(x => x.date >= from).sort((a, b) => b.date.localeCompare(a.date))[0]; return l ? l.v : null; }, show: v => String(v) }
 };
 // Where a target stands: week = since Monday, month = last 28 days, year = since 1 January of the target year.
@@ -987,7 +985,7 @@ function goalRow(t, n, extra) {
 
 // ---------- Home ----------
 // The week's sessions and food targets come from plan.json in gym-logs, the health goals from health.json. Ticks are worked out here.
-// A day's plan is a session key (A, B, C, HA, HB), 'run', 'ride', or missing for a rest day.
+// A day's plan is a session key (A, B, C, L, HA, HB), 'run', 'ride', or missing for a rest day.
 function weekPlan(today) {
   const start = isoOf(mondayOf(today)), end = daysBack(start, -6), data = lsGet(LS_P, null);
   const week = arr(data && data.weeks).find(w => w && w.start === start);
@@ -1001,7 +999,7 @@ function weekPlan(today) {
 }
 function viewHome() {
   const today = todayISO(), wk = weekPlan(today), days = wk.days;
-  const isRun = d => d.plan === 'run', isRide = d => d.plan === 'ride', isHy = d => !!HYROX[d.plan], isUp = d => !!PLAN[d.plan];
+  const isRun = d => d.plan === 'run', isRide = d => d.plan === 'ride', isHy = d => !!HYROX[d.plan], isLeg = d => d.plan === 'L', isUp = d => !!PLAN[d.plan] && !isLeg(d);
   const title = d => isRun(d) ? 'Easy run' + (d.km ? ' ' + fmt(d.km) + ' km' : '') : isRide(d) ? 'Easy ride' + (d.min ? ' ' + d.min + ' min' : '') : d.plan ? planName(d.plan) : 'Rest day';
   const root = h('div', {}, h('h1', {}, 'Your week'), h('p', { class: 'sub' }, `${dateLabel(wk.start)} to ${dateLabel(wk.end)}`));
 
@@ -1028,15 +1026,17 @@ function viewHome() {
       now.plan && !now.done && !begun ? h('button', { type: 'button', class: 'btn', onclick: () => openTab(now.plan) }, isRun(now) ? 'See your running' : isRide(now) ? 'See your cycling' : 'Start ' + planName(now.plan)) : null));
   }
 
-  // With no plan loaded, fall back to the usual three uppers and one Hyrox.
+  // With no plan loaded, fall back to the usual three uppers and one leg day. Hyrox is as and when, so it shows once planned or done.
   const sum = ks => ks.reduce((t, k) => t + (wk.did[k] || 0), 0);
   const tile = (label, n, of) => of ? h('div', { class: 'card' }, h('span', { class: 'sub' }, label), h('b', { class: n >= of ? 'pos' : '' }, `${n} of ${of}`)) : null;
+  const hyDone = sum(Object.keys(HYROX));
+  const tiles = [tile('Upper body', sum(['A', 'B', 'C']), days.length ? days.filter(isUp).length : 3),
+    tile('Legs', sum(['L']), days.length ? days.filter(isLeg).length : 1),
+    tile('Hyrox', hyDone, Math.max(hyDone, days.filter(isHy).length)),
+    tile('Runs', wk.did.run, days.filter(isRun).length),
+    tile('Rides', wk.did.ride, days.filter(isRide).length)].filter(Boolean);
   root.append(h('h2', { style: 'font-size:16px;margin:18px 4px 0' }, 'Training goals'),
-    h('div', { class: 'tiles' + ([isUp, isHy, isRun, isRide].filter(f => days.some(f)).length === 3 ? ' three' : '') },
-      tile('Upper body', sum(Object.keys(PLAN)), days.length ? days.filter(isUp).length : 3),
-      tile('Hyrox', sum(Object.keys(HYROX)), days.length ? days.filter(isHy).length : 1),
-      tile('Runs', wk.did.run, days.filter(isRun).length),
-      tile('Rides', wk.did.ride, days.filter(isRide).length)));
+    h('div', { class: 'tiles' + (tiles.length === 3 ? ' three' : '') }, tiles));
   if (days.length) root.append(h('div', { class: 'card' }, days.map(d => {
     const name = parseDate(d.date).toLocaleDateString('en-GB', { weekday: 'short' });
     const st = d.done ? h('span', { class: 'st good' }, '✓ Done') : h('span', { class: 'st' }, d.date === today ? 'Today' : d.plan && d.date < today ? 'Not logged' : '');
@@ -1109,7 +1109,7 @@ let progId = 'incline-press';
 function viewProgress() {
   const root = h('div', {}, h('h1', {}, 'Progress'), h('p', { class: 'sub' }, 'Pick an exercise to see every session and your next target.'));
   const sel = h('select', { 'aria-label': 'Exercise', onchange: ev => { progId = ev.target.value; render(); } },
-    [['Upper body', ALL], ['Hyrox', HALL]].map(([label, set]) => h('optgroup', { label }, Object.values(set).map(e => h('option', { value: e.id, selected: e.id === progId }, e.name)))));
+    [['Upper body and legs', ALL], ['Hyrox', HALL]].map(([label, set]) => h('optgroup', { label }, Object.values(set).map(e => h('option', { value: e.id, selected: e.id === progId }, e.name)))));
   root.append(h('div', { class: 'card' }, sel));
   if (HALL[progId]) {
     const st = HALL[progId], done = sessions.filter(s => s.entries[progId] && s.entries[progId].length);
