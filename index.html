@@ -42,6 +42,13 @@ h1{font-size:20px;margin:14px 0 2px}
 .set .x{color:var(--mut);text-align:center}
 input[type=number],input[type=text],input[type=date],input[type=password],select,textarea{width:100%;font:16px system-ui;padding:9px 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .stn{display:grid;grid-template-columns:1fr 104px;gap:10px;align-items:center;margin:8px 0;font-size:15px}
+.exh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.swap{flex:none;min-height:44px;margin:-6px -4px -6px 0;border:1px solid var(--line);background:var(--bg);color:var(--acc);border-radius:10px;padding:0 14px;font:600 14px system-ui;cursor:pointer}
+.swaps{max-height:calc(100vh - 32px);overflow-y:auto}
+.swaps .btn{margin-top:8px}
+.opt{text-align:left}
+.opt b,.opt span{display:block}
+.opt span{color:var(--mut);font-size:13px;font-weight:400}
 .stn .note{margin:0}
 .stn input{text-align:center}
 .ex .btn.ghost{margin-top:10px}
@@ -175,6 +182,74 @@ const PAUSED = [
   { id: 'rear-cable', name: 'Rear delt cable fly', sets: 2, lo: 12, hi: 20, w: 5.7, kind: 'stack' },
   { id: 'pallof', name: 'Pallof press (per side)', sets: 3, lo: 10, hi: 15, w: null, kind: 'stack', ss: 'Abs' }
 ];
+// Swaps for a busy gym. They work the same muscle, last for that one session and are logged under their own name, so each keeps its own targets.
+const swapEx = (id, name, kind, lo, hi, eq) => ({ id, name, sets: 3, lo, hi, w: null, kind, eq, alt: true });
+const ALTS = [
+  swapEx('db-ext-rot', 'DB external rotation, side-lying', 'db', 12, 20),
+  swapEx('band-ext-rot', 'Band external rotation', 'bw', 12, 20, 'Band'),
+  swapEx('db-incline', 'DB incline press', 'db', 10, 15),
+  swapEx('smith-incline', 'Smith machine incline press', 'machine', 10, 15, 'Smith machine'),
+  swapEx('bb-incline', 'Barbell incline press', 'machine', 10, 15, 'Barbell'),
+  swapEx('db-bench', 'DB bench press', 'db', 10, 15),
+  swapEx('bb-bench', 'Barbell bench press', 'machine', 10, 15, 'Barbell'),
+  swapEx('db-shoulder', 'DB neutral shoulder press', 'db', 10, 15),
+  swapEx('smith-shoulder', 'Smith machine shoulder press', 'machine', 10, 15, 'Smith machine'),
+  swapEx('db-chest-row', 'DB chest-supported row', 'db', 8, 12),
+  swapEx('t-bar-row', 'T-bar row', 'machine', 8, 12, 'Plates'),
+  swapEx('db-row', 'DB single-arm row', 'db', 8, 12),
+  swapEx('chin-up', 'Supinated chin-up', 'bw', 8, 12, 'Pull-up bar'),
+  swapEx('pec-deck', 'Pec deck fly', 'machine', 12, 20),
+  swapEx('db-fly', 'DB fly', 'db', 12, 20),
+  swapEx('db-incline-fly', 'DB incline fly', 'db', 12, 20),
+  swapEx('rev-pec-deck', 'Reverse pec deck fly', 'machine', 12, 20),
+  swapEx('db-rear-delt', 'DB rear delt fly', 'db', 12, 20),
+  swapEx('db-lat-raise', 'DB lateral raise', 'db', 12, 20),
+  swapEx('mach-lat-raise', 'Lateral raise machine', 'machine', 12, 20),
+  swapEx('db-tri-ext', 'DB overhead triceps extension', 'db', 12, 20),
+  swapEx('dip-machine', 'Triceps dip machine', 'machine', 12, 20),
+  swapEx('rope-hammer', 'Rope hammer curl', 'stack', 12, 20),
+  swapEx('cable-curl', 'Cable biceps curl', 'stack', 12, 20),
+  swapEx('preacher', 'Preacher curl machine', 'machine', 12, 20),
+  swapEx('hack-squat', 'Hack squat machine', 'machine', 6, 10),
+  swapEx('smith-squat', 'Smith machine squat', 'machine', 6, 10, 'Smith machine'),
+  swapEx('leg-press', 'Leg press machine', 'machine', 8, 12),
+  swapEx('split-squat', 'DB split squat (per leg)', 'db', 10, 15),
+  swapEx('goblet-squat', 'DB goblet squat', 'db', 10, 15),
+  swapEx('db-rdl', 'DB Romanian deadlift', 'db', 10, 15),
+  swapEx('bb-rdl', 'Barbell Romanian deadlift', 'machine', 10, 15, 'Barbell'),
+  swapEx('knee-raise', 'Captain\'s chair knee raise', 'bw', 10, 15, 'Captain\'s chair'),
+  swapEx('lying-leg-raise', 'Lying leg raise', 'bw', 10, 15, 'Mat'),
+  swapEx('side-plank', 'Side plank (seconds per side)', 'time', 30, 45, 'Mat'),
+  swapEx('dead-bug', 'Dead bug (per side)', 'bw', 10, 15, 'Mat')
+];
+// What each planned exercise can be swapped for, closest match first.
+const SWAPS = {
+  'ext-rot': ['db-ext-rot', 'band-ext-rot'],
+  'incline-press': ['db-incline', 'smith-incline', 'bb-incline', 'upright-press'],
+  'chest-row': ['db-chest-row', 't-bar-row', 'cable-row', 'wide-row'],
+  'cable-fly': ['pec-deck', 'db-fly', 'low-high-fly'],
+  'face-pull': ['rev-pec-deck', 'db-rear-delt', 'rear-cable'],
+  'lat-raise': ['db-lat-raise', 'mach-lat-raise', 'dual-lat'],
+  'tri-ext': ['db-tri-ext', 'dip-machine', 'katana'],
+  'shoulder-press': ['db-shoulder', 'smith-shoulder'],
+  'lat-pulldown': ['chin-up', 'single-pull'],
+  'cable-row': ['chest-row', 'db-row', 't-bar-row', 'wide-row'],
+  'rear-delt-fly': ['db-rear-delt', 'rev-pec-deck', 'face-pull'],
+  'hammer': ['rope-hammer', 'preacher', 'curl'],
+  'upright-press': ['db-bench', 'bb-bench', 'incline-press'],
+  'wide-row': ['db-chest-row', 'chest-row', 't-bar-row', 'cable-row'],
+  'low-high-fly': ['db-incline-fly', 'pec-deck', 'cable-fly'],
+  'single-pull': ['db-row', 'lat-pulldown', 'chin-up'],
+  'dual-lat': ['db-lat-raise', 'mach-lat-raise', 'lat-raise'],
+  'katana': ['db-tri-ext', 'dip-machine', 'tri-ext'],
+  'curl': ['cable-curl', 'preacher', 'hammer'],
+  'squat': ['hack-squat', 'smith-squat', 'leg-press'],
+  'leg-ext': ['split-squat', 'goblet-squat', 'leg-press'],
+  'leg-curl': ['db-rdl', 'bb-rdl'],
+  'leg-raise': ['knee-raise', 'lying-leg-raise', 'crunch'],
+  'plank': ['side-plank', 'dead-bug']
+};
+const gear = e => e.eq || { stack: 'Cable', db: 'Dumbbells', machine: 'Machine' }[e.kind] || 'Body weight';
 // Starting targets from the plan Claude set (used only the first time an exercise is logged)
 const FIRST = { 'ext-rot': [16, 16], 'incline-press': [13, 12, 12, 11], 'chest-row': [11, 10, 10, 10], 'cable-fly': [17, 16, 15], 'face-pull': [20, 18, 16],
   'lat-raise': [20, 19, 18], 'tri-ext': [20, 18, 16], 'shoulder-press': [14, 13, 12], 'lat-pulldown': [12, 11], 'cable-row': [11, 11, 10],
@@ -183,10 +258,30 @@ const FIRST = { 'ext-rot': [16, 16], 'incline-press': [13, 12, 12, 11], 'chest-r
   'squat': [8, 8, 8, 8], 'leg-ext': [12, 12, 12], 'leg-curl': [12, 12, 12], 'leg-raise': [10, 10], 'plank': [45, 45] };
 const ALL = {};
 Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (!ALL[e.id]) ALL[e.id] = e; }));
-PAUSED.forEach(e => { ALL[e.id] = e; });
+PAUSED.concat(ALTS).forEach(e => { ALL[e.id] = e; });
 const filled = s => s.r !== '' || s.d;
-// A session's exercises, plus any it no longer has that are already filled in on this draft.
-const planEx = (key, d) => PLAN[key].ex.concat(Object.values(ALL).filter(e => !PLAN[key].ex.some(x => x.id === e.id) && (d.ex[e.id] || []).some(filled)));
+const anyFilled = (d, id) => (d.ex[id] || []).some(filled);
+// The exercises to do now: the plan's, with this draft's swaps in place. slot is the planned exercise it stands in for.
+function curEx(key, d) {
+  const swap = d.swap || {}, now = PLAN[key].ex.map(e => swap[e.id] || e.id);
+  return PLAN[key].ex.map((e, i) => {
+    // Sets done before a swap count, so only the rest are left.
+    const before = [e.id, ...(SWAPS[e.id] || [])].filter(id => !now.includes(id) && anyFilled(d, id));
+    const did = before.reduce((n, id) => n + d.ex[id].filter(filled).length, 0);
+    // The equipment named in a superset's heading no longer holds once one of its exercises is swapped.
+    const ss = e.ss && PLAN[key].ex.some(x => x.ss === e.ss && swap[x.id]) ? e.ss.replace(/ \(.*\)$/, '') : e.ss;
+    return { ...ALL[now[i]], id: now[i], sets: Math.max(1, e.sets - did), ss, rest: e.rest, slot: e.id, before };
+  });
+}
+// Everything to show and save: each exercise after any sets done before it was swapped, then anything else filled in on this draft.
+function planEx(key, d) {
+  const seen = new Set(), out = [], add = e => { if (!seen.has(e.id)) { seen.add(e.id); out.push(e); } };
+  curEx(key, d).forEach(e => { e.before.forEach(id => add({ ...ALL[id], sets: d.ex[id].length, ss: e.ss, rest: e.rest, part: true })); add(e); });
+  Object.values(ALL).filter(e => anyFilled(d, e.id)).forEach(e => add(e));
+  return out;
+}
+// The planned exercise a saved one stood in for, in words.
+const insteadOf = (s, id) => s.swaps && ALL[s.swaps[id]] ? ` (instead of ${ALL[s.swaps[id]].name})` : '';
 // A saved session's exercises in plan order, then any the plan no longer has.
 const loggedIds = s => [...new Set((PLAN[s.plan] ? PLAN[s.plan].ex.map(e => e.id) : []).concat(Object.keys(s.entries)))].filter(id => s.entries[id] && s.entries[id].length);
 
@@ -369,7 +464,7 @@ function logText(s) {
     const sets = s.entries[id];
     const ex = ALL[id];
     const ws = [...new Set(sets.map(x => x.w))].filter(x => x != null);
-    lines.push(`${ex ? ex.name : id}${ws.length ? ' ' + ws.map(fmt).join('/') : ''}: ${setsText(sets)}`);
+    lines.push(`${ex ? ex.name : id}${ws.length ? ' ' + ws.map(fmt).join('/') : ''}: ${setsText(sets)}${insteadOf(s, id)}`);
   });
   return lines.join('\n');
 }
@@ -463,7 +558,7 @@ async function syncOnce() {
   const same = cur.status === 200 && saved.length === sessions.length && JSON.stringify(sortSessions(saved.slice())) === JSON.stringify(sessions);
   if (same) return;
   const names = Object.fromEntries(Object.values(ALL).concat(Object.values(HALL)).map(e => [e.id, e.name]));
-  const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight. Plans A, B and C are upper body and L is legs. HA and HB are Hyrox A and B, with one number per round: kmh is run speed, secPer500 is seconds per 500 m, kgPerHand is the carry weight in each hand, plateKg is plates only (the sled adds 40 kg).",\n"exercises":' + JSON.stringify(names)
+  const text = '{"about":"Workouts from the gym tracker. Weights in kg, null means bodyweight. Plans A, B and C are upper body and L is legs. HA and HB are Hyrox A and B, with one number per round: kmh is run speed, secPer500 is seconds per 500 m, kgPerHand is the carry weight in each hand, plateKg is plates only (the sled adds 40 kg). swaps lists exercises done instead of a planned one, as done: planned.",\n"exercises":' + JSON.stringify(names)
     + ',\n"sessions":[\n' + sessions.map(s => JSON.stringify(s)).join(',\n') + '\n]}\n';
   const put = await gh('/contents/' + LOG_FILE, { method: 'PUT', body: JSON.stringify({ message: 'Update workouts', content: b64enc(text), sha: cur.body.sha }) });
   if (put.status === 409 || put.status === 422) { sync.again = true; throw syncError('The log changed while sending. It will try again.'); }
@@ -555,17 +650,20 @@ const AWAY = 72e5;
 function livePlan() { const l = state.live; return l && touched(state.drafts[l.plan]) && Date.now() - l.at < AWAY ? l.plan : null; }
 function touched(d) { return !!d && Object.values(d.ex).some(arr => arr.some(s => s.r !== '' || s.d)); }
 
+function freshSets(e) { const t = target(e, sessions); return t.reps.map(() => ({ w: fmt(t.w), r: '', d: false })); }
 function ensureDraft(key) {
   const old = state.drafts[key];
   if (old) {
     // A draft started before the plan changed: match its sets to the plan, but keep anything filled in.
-    if (PLAN[key]) PLAN[key].ex.forEach(e => { const a = old.ex[e.id]; while (a.length > e.sets && !filled(a[a.length - 1])) a.pop(); while (a.length < e.sets) a.push({ w: a[a.length - 1].w, r: '', d: false }); });
+    // A swap is for one day, so one left over from another day with nothing logged goes back to the plan.
+    if (old.swap && old.swapDay !== todayISO() && !touched(old)) { delete state.drafts[key]; return ensureDraft(key); }
+    if (PLAN[key]) curEx(key, old).forEach(e => { const a = old.ex[e.id] || (old.ex[e.id] = freshSets(e)); while (a.length > e.sets && !filled(a[a.length - 1])) a.pop(); while (a.length < e.sets) a.push({ w: a[a.length - 1].w, r: '', d: false }); });
     if (HYROX[key]) hyEx(key).forEach(e => { if (!old.ex[e.id]) old.ex[e.id] = e.at.map(() => ({ r: '', d: false })); });
     return old;
   }
   const ex = {};
   if (HYROX[key]) hyEx(key).forEach(e => { ex[e.id] = e.at.map(() => ({ r: '', d: false })); });
-  else PLAN[key].ex.forEach(e => { const t = target(e, sessions); ex[e.id] = t.reps.map(() => ({ w: fmt(t.w), r: '', d: false })); });
+  else PLAN[key].ex.forEach(e => { ex[e.id] = freshSets(e); });
   return (state.drafts[key] = { ex });
 }
 
@@ -599,6 +697,32 @@ function renderTabs() {
   if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
 }
 
+// Swap the exercise in one slot of this session, or put the planned one back. Sets already filled in are kept.
+function swapTo(key, e, id) {
+  const d = state.drafts[key], done = d.ex[e.id].filter(filled);
+  if (done.length) d.ex[e.id] = done; else delete d.ex[e.id];
+  d.swap = { ...d.swap }; d.swapDay = todayISO();
+  if (id === e.slot) delete d.swap[e.slot]; else d.swap[e.slot] = id;
+  persist(); render(); toast(id === e.slot ? 'Back to the plan' : 'Swapped for today');
+}
+function openSwap(key, e, from) {
+  const now = curEx(key, state.drafts[key]);
+  const mates = now.filter(x => x.ss && x.ss === e.ss && x.slot !== e.slot && !/^Abs/.test(x.ss));
+  const close = () => { m.remove(); removeEventListener('keydown', esc); if (from.isConnected) from.focus(); };
+  const esc = ev => { if (ev.key === 'Escape') close(); };
+  const options = [e.slot, ...SWAPS[e.slot]].filter(id => !now.some(x => x.id === id)).map(id => {
+    const x = ALL[id], t = target(x, sessions), last = t.last && t.last.sets[0];
+    const info = last ? `last ${last.w == null ? '' : fmt(last.w) + ' kg × '}${setsText(t.last.sets)}` : t.w != null ? `start at ${fmt(t.w)} kg` : isOpen(x) ? '' : 'no weight on record yet';
+    return h('button', { type: 'button', class: 'btn ghost opt', onclick: () => { close(); swapTo(key, e, id); } },
+      h('b', {}, (id === e.slot ? 'Back to ' : '') + x.name), h('span', {}, gear(x) + (info ? ' · ' + info : '')));
+  });
+  const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Swap ' + e.name, onclick: ev => { if (ev.target === m) close(); } },
+    h('div', { class: 'card swaps' }, h('h2', {}, 'Swap ' + e.name),
+      h('p', { class: 'note' }, 'Just for this session. Any sets you have done are kept.' + (mates.length ? ` It is in a superset with ${mates.map(x => x.name).join(' and ')}, so pick something you can do on the same equipment or swap both.` : '')),
+      options, h('button', { type: 'button', class: 'btn ghost warn', onclick: close }, 'Cancel')));
+  document.body.append(m); addEventListener('keydown', esc); m.querySelector('button').focus();
+}
+
 function viewSession(key) {
   const plan = PLAN[key], d = ensureDraft(key);
   const wk = weekNumber(sessions, state.date);
@@ -620,9 +744,11 @@ function viewSession(key) {
     const aim = `${e.sets} × ${e.lo}-${e.hi}${e.kind === 'time' ? ' s' : ''}`;
     const wtxt = open ? '' : (t.w == null ? ' · choose a weight' : ` @ ${fmt(t.w)} kg`);
     const card = h('div', { class: 'card ex' },
-      h('h3', {}, e.name, t.up ? h('span', { class: 'up' }, 'WEIGHT UP') : null),
-      h('p', { class: 'aim' }, aim + wtxt + ' · aim ', h('b', {}, t.reps.join(' / '))),
-      h('p', { class: 'note' }, t.last ? `${t.note}. Last: ${open ? '' : (fmt(t.last.sets[0].w) ? fmt(t.last.sets[0].w) + ' kg × ' : '')}${setsText(t.last.sets)} (${dateLabel(t.last.s.date)})` : t.note)
+      h('div', { class: 'exh' }, h('h3', {}, e.name, t.up && !e.part ? h('span', { class: 'up' }, 'WEIGHT UP') : null),
+        e.slot && SWAPS[e.slot] ? h('button', { type: 'button', class: 'swap', 'aria-label': 'Swap ' + e.name, onclick: ev => openSwap(key, e, ev.currentTarget) }, 'Swap') : null),
+      e.slot && e.slot !== e.id ? h('p', { class: 'note', style: 'margin:0' }, `Instead of ${ALL[e.slot].name} today`) : null,
+      e.part ? null : h('p', { class: 'aim' }, aim + wtxt + ' · aim ', h('b', {}, t.reps.join(' / '))),
+      h('p', { class: 'note' }, e.part ? 'Done before you swapped' : t.last ? `${t.note}. Last: ${open ? '' : (fmt(t.last.sets[0].w) ? fmt(t.last.sets[0].w) + ' kg × ' : '')}${setsText(t.last.sets)} (${dateLabel(t.last.s.date)})` : t.note)
     );
     d.ex[e.id].forEach((s, i) => {
       const row = h('div', { class: 'set' + (s.d ? ' done' : '') });
@@ -714,6 +840,9 @@ function finish(key) {
   if (!any) { toast('Enter at least one set first'); return; }
   const ts = Date.now();
   const sess = { id: 's' + ts, ts, date: state.date, plan: key, entries };
+  // Which planned exercise each swap stood in for, so a missing exercise is not mistaken for a skipped one.
+  const swaps = Object.entries(d.swap || {}).filter(([, id]) => entries[id]).map(([slot, id]) => [id, slot]);
+  if (swaps.length) sess.swaps = Object.fromEntries(swaps);
   sessions.push(sess); sortSessions(sessions);
   lsSet(LS_S, sessions); saveRemote(sess); syncNow();
   delete state.drafts[key]; persist(); stopTimer();
@@ -752,7 +881,7 @@ function viewHistory() {
     const ids = hy ? hyEx(s.plan).map(e => e.id).filter(id => s.entries[id]) : loggedIds(s);
     root.append(h('details', { class: 'card' },
       h('summary', {}, h('div', { class: 'hl' }, h('b', {}, planName(s.plan)), h('span', {}, dateLabel(s.date) + (hy ? '' : ` · ${Math.round(vol).toLocaleString('en-GB')} kg total`)))),
-      h('ul', { class: 'lines' }, ids.map(id => { if (hy) return h('li', {}, h('span', {}, HALL[id].name), h('span', {}, hyValues(HALL[id], s.entries[id]))); const sets = s.entries[id], ex = ALL[id]; const ws = [...new Set(sets.map(x => x.w))].filter(x => x != null); return h('li', {}, h('span', {}, ex ? ex.name : id), h('span', {}, (ws.length ? ws.map(fmt).join('/') + ' kg · ' : '') + setsText(sets))); })),
+      h('ul', { class: 'lines' }, ids.map(id => { if (hy) return h('li', {}, h('span', {}, HALL[id].name), h('span', {}, hyValues(HALL[id], s.entries[id]))); const sets = s.entries[id], ex = ALL[id]; const ws = [...new Set(sets.map(x => x.w))].filter(x => x != null); return h('li', {}, h('span', {}, (ex ? ex.name : id) + insteadOf(s, id)), h('span', {}, (ws.length ? ws.map(fmt).join('/') + ' kg · ' : '') + setsText(sets))); })),
       h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => copyText(logText(s)) }, 'Copy'), del)));
   });
   root.append(backupCard());
@@ -1109,7 +1238,7 @@ let progId = 'incline-press';
 function viewProgress() {
   const root = h('div', {}, h('h1', {}, 'Progress'), h('p', { class: 'sub' }, 'Pick an exercise to see every session and your next target.'));
   const sel = h('select', { 'aria-label': 'Exercise', onchange: ev => { progId = ev.target.value; render(); } },
-    [['Upper body and legs', ALL], ['Hyrox', HALL]].map(([label, set]) => h('optgroup', { label }, Object.values(set).map(e => h('option', { value: e.id, selected: e.id === progId }, e.name)))));
+    [['Upper body and legs', Object.values(ALL).filter(e => !e.alt)], ['Swaps you have done', ALTS.filter(e => e.id === progId || lastEntry(e.id, sessions))], ['Hyrox', Object.values(HALL)]].filter(([, list]) => list.length).map(([label, list]) => h('optgroup', { label }, list.map(e => h('option', { value: e.id, selected: e.id === progId }, e.name)))));
   root.append(h('div', { class: 'card' }, sel));
   if (HALL[progId]) {
     const st = HALL[progId], done = sessions.filter(s => s.entries[progId] && s.entries[progId].length);

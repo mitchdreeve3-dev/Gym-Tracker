@@ -4,6 +4,10 @@ A home screen workout tracker for Upper A, B and C, plus Hyrox A and B. Log weig
 
 Open the Pages link on your iPhone in Safari, then tap Share and Add to Home Screen. Your sessions are stored on the device. Use the Backup buttons in the History tab to copy or restore them.
 
+## Swapping an exercise
+
+Each exercise has a Swap button for when its equipment is busy. It offers others for the same muscle. A swap lasts for that session only, keeps any sets already done, and is logged under the exercise actually done, which then has its own targets. The saved session lists its swaps. The choices are in `ALTS` and `SWAPS` in `index.html`.
+
 ## Automatic sending
 
 History has a "Send to Claude automatically" card. Once turned on, every workout is saved to `workouts.json` in the private `gym-logs` repository. It needs a fine-grained GitHub access key limited to that repository with Contents set to Read and write. The key is stored only on the phone. Workouts done offline are sent the next time the app is opened with a connection.
