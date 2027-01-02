@@ -169,9 +169,9 @@ const PLAN = {
     { id: 'curl', name: 'Biceps curl', sets: 2, lo: 12, hi: 20, w: 14, kind: 'db' }
   ]},
   L: { name: 'Legs', mins: 45, ex: [
-    { id: 'squat', name: 'Back squat', sets: 4, lo: 6, hi: 10, w: null, kind: 'machine' },
-    { id: 'leg-ext', name: 'Leg extension machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
-    { id: 'leg-curl', name: 'Leg curl machine', sets: 3, lo: 10, hi: 15, w: null, kind: 'machine' },
+    { id: 'squat', name: 'Back squat', sets: 4, lo: 3, hi: 5, w: 135, kind: 'machine' },
+    { id: 'leg-ext', name: 'Leg extensions', sets: 3, lo: 10, hi: 15, w: 59, kind: 'machine' },
+    { id: 'leg-curl', name: 'Single-leg hamstring curl', sets: 3, lo: 10, hi: 15, w: 59, kind: 'machine' },
     { id: 'leg-raise', name: 'Hanging leg raise', sets: 2, lo: 10, hi: 15, w: null, kind: 'bw', ss: 'Abs', rest: 90 },
     { id: 'plank', name: 'Plank (seconds)', sets: 2, lo: 45, hi: 60, w: null, kind: 'time', ss: 'Abs', rest: 90 }
   ]}
@@ -255,7 +255,7 @@ const FIRST = { 'ext-rot': [16, 16], 'incline-press': [13, 12, 12, 11], 'chest-r
   'lat-raise': [20, 19, 18], 'tri-ext': [20, 18, 16], 'shoulder-press': [14, 13, 12], 'lat-pulldown': [12, 11], 'cable-row': [11, 11, 10],
   'hammer': [16, 15, 14], 'upright-press': [14, 13, 12], 'wide-row': [12, 11, 10], 'low-high-fly': [20, 19, 18], 'single-pull': [11, 11, 10],
   'dual-lat': [20, 18, 18], 'curl': [15, 13], 'rear-cable': [13, 12],
-  'squat': [8, 8, 8, 8], 'leg-ext': [12, 12, 12], 'leg-curl': [12, 12, 12], 'leg-raise': [10, 10], 'plank': [45, 45] };
+  'squat': [5, 5, 5, 5], 'leg-ext': [12, 12, 12], 'leg-curl': [10, 10, 10], 'leg-raise': [10, 10], 'plank': [45, 45] };
 const ALL = {};
 Object.values(PLAN).forEach(p => p.ex.forEach(e => { if (!ALL[e.id]) ALL[e.id] = e; }));
 PAUSED.concat(ALTS).forEach(e => { ALL[e.id] = e; });
@@ -657,7 +657,9 @@ function ensureDraft(key) {
     // A draft started before the plan changed: match its sets to the plan, but keep anything filled in.
     // A swap is for one day, so one left over from another day with nothing logged goes back to the plan.
     if (old.swap && old.swapDay !== todayISO() && !touched(old)) { delete state.drafts[key]; return ensureDraft(key); }
-    if (PLAN[key]) curEx(key, old).forEach(e => { const a = old.ex[e.id] || (old.ex[e.id] = freshSets(e)); while (a.length > e.sets && !filled(a[a.length - 1])) a.pop(); while (a.length < e.sets) a.push({ w: a[a.length - 1].w, r: '', d: false }); });
+    if (PLAN[key]) curEx(key, old).forEach(e => { const a = old.ex[e.id] || (old.ex[e.id] = freshSets(e)); while (a.length > e.sets && !filled(a[a.length - 1])) a.pop(); while (a.length < e.sets) a.push({ w: a[a.length - 1].w, r: '', d: false });
+      // An exercise that had no weight yet picks up its first one.
+      const w = a.some(s => s.w === '') ? fmt(target(e, sessions).w) : ''; if (w) a.forEach(s => { if (s.w === '' && !filled(s)) s.w = w; }); });
     if (HYROX[key]) hyEx(key).forEach(e => { if (!old.ex[e.id]) old.ex[e.id] = e.at.map(() => ({ r: '', d: false })); });
     return old;
   }
